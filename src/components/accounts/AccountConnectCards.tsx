@@ -1,0 +1,492 @@
+import { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import {
+  CheckCircle2,
+  ExternalLink,
+  Globe,
+  KeyRound,
+  Library,
+  Loader2,
+  LogOut,
+  QrCode,
+  RefreshCw,
+  UserCheck,
+  UserRound,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { SpatialCard3D } from '@/components/spatial/SpatialCard3D';
+import { createNeteaseQrLogin, pollNeteaseQrLogin } from '@/services/accounts/neteaseAccount';
+import { isNativeApp, LinseNative } from '@/services/httpBridge';
+import { useLinseStore } from '@/store/useLinseStore';
+import type { ConnectedAccount } from '@/types/music';
+import { cn } from '@/lib/utils';
+
+type LoginTab = 'uid' | 'web' | 'cookie';
+
+interface SingleAccountCardProps {
+  provider: 'netease' | 'qq';
+  account: ConnectedAccount | null;
+  busy: boolean;
+  onConnect: (authMode: 'cookie' | 'uid', credential: string) => Promise<void>;
+  onDisconnect: () => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onOpenLibrary: () => void;
+}
+
+function SingleAccountCard({
+  provider,
+  account,
+  busy,
+  onConnect,
+  onDisconnect,
+  onRefresh,
+  onOpenLibrary,
+}: SingleAccountCardProps) {
+  const isNetease = provider === 'netease';
+  const [loginTab, setLoginTab] = useState<LoginTab>('uid');
+  const [inputVal, setInputVal] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  // 网易云官方扫码登录弹窗状态（Web 端 & 手机端均可用，无需任何第三方后端）
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrStatusText, setQrStatusText] = useState('正在生成官方登录二维码...');
+  const pollRef = useRef<number | null>(null);
+
+  const brandName = isNetease ? '网易云音乐' : 'QQ 音乐';
+  const accentText = isNetease ? 'text-rose-300' : 'text-emerald-300';
+  const accentBadge = isNetease
+    ? 'border-rose-400/35 bg-rose-500/15 text-rose-200'
+    : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-200';
+
+  const stopQrPolling = () => {
+    if (pollRef.current !== null) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+
+  useEffect(() => () => stopQrPolling(), []);
+
+  const handleSubmitForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inputVal.trim()) return;
+    setSubmitting(true);
+    try {
+      await onConnect(loginTab === 'cookie' ? 'cookie' : 'uid', inputVal.trim());
+      setInputVal('');
+    } catch {
+      // toast 已反馈错误
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** 启动网易云官方二维码扫码登录 */
+  const startNeteaseQrLogin = async () => {
+    stopQrPolling();
+    setQrOpen(true);
+    setQrDataUrl('');
+    setQrStatusText('正在向网易云官方请求二维码...');
+    try {
+      const { unikey, qrUrl } = await createNeteaseQrLogin();
+      const dataUrl = await QRCode.toDataURL(qrUrl, {
+        width: 220,
+        margin: 2,
+        color: { dark: '#09090b', light: '#ffffff' },
+      });
+      setQrDataUrl(dataUrl);
+      setQrStatusText('请打开「网易云音乐」App 扫一扫确认登录');
+
+      pollRef.current = window.setInterval(() => {
+        void pollNeteaseQrLogin(unikey)
+          .then(async (res) => {
+            if (res.status === 'scanned') {
+              setQrStatusText('已扫码，请在手机上点击确认登录');
+            } else if (res.status === 'expired') {
+              stopQrPolling();
+              setQrStatusText('二维码已过期，请点击下方重新生成');
+            } else if (res.status === 'success' && res.cookie) {
+              stopQrPolling();
+              setQrStatusText('授权成功，正在同步你的歌单...');
+              try {
+                await onConnect('cookie', res.cookie);
+                setQrOpen(false);
+              } catch {
+                setQrStatusText('同步失败，请重试');
+              }
+            }
+          })
+          .catch(() => {
+            // ignore transient poll error
+          });
+      }, 2200);
+    } catch (err) {
+      setQrStatusText(err instanceof Error ? err.message : '二维码获取失败');
+    }
+  };
+
+  /** 启动内置官方网页登录（Android 原生 WebView 自动捕获登录态 Cookie；桌面端引导打开官方登录页） */
+  const handleWebLogin = async () => {
+    const loginUrl = isNetease ? 'https://music.163.com/' : 'https://y.qq.com/';
+    if (isNativeApp()) {
+      setSubmitting(true);
+      try {
+        const res = await LinseNative.openWebLogin({
+          provider,
+          url: loginUrl,
+          title: `${brandName}官方网页登录`,
+        });
+        if (res.cancelled) {
+          toast.info('已取消网页登录');
+          return;
+        }
+        if (res.cookie && res.cookie.trim()) {
+          await onConnect('cookie', res.cookie);
+        } else {
+          toast.error('未检测到登录态 Cookie，请确认已完成登录后再点右上角「完成授权」');
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '网页登录失败');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
+    // 浏览器桌面端：网易云直接弹官方二维码扫码；QQ 音乐打开 y.qq.com 网页并切换至 Cookie 粘贴
+    if (isNetease) {
+      void startNeteaseQrLogin();
+    } else {
+      window.open(loginUrl, '_blank', 'noopener,noreferrer');
+      setLoginTab('cookie');
+      toast.info('已在浏览器打开 QQ 音乐官网，登录后复制 Cookie 粘贴到下方即可（安装手机 APK 后支持 App 内直接网页登录自动捕获）');
+    }
+  };
+
+  return (
+    <>
+      <SpatialCard3D maxTilt={6} className="p-5">
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span
+                className={cn(
+                  'flex h-9 w-9 items-center justify-center rounded-xl border text-sm font-black',
+                  isNetease
+                    ? 'border-rose-400/40 bg-rose-500/20 text-rose-200'
+                    : 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200',
+                )}
+              >
+                {isNetease ? '云' : 'Q'}
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white">{brandName}</h3>
+                <p className="text-[11px] text-white/50">
+                  {account?.connected
+                    ? '已接入乐土画廊、发现唱片架与云端曲库'
+                    : '支持账号直连同步歌单、官方网页登录与扫码授权'}
+                </p>
+              </div>
+            </div>
+
+            {account?.connected && (
+              <Badge variant="outline" className={cn('text-[10px]', accentBadge)}>
+                <CheckCircle2 className="mr-1 h-3 w-3" />
+                {account.vipLabel || '已连接'}
+              </Badge>
+            )}
+          </div>
+
+          {account?.connected ? (
+            <div className="space-y-3">
+              <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+                {account.avatarUrl ? (
+                  <img
+                    src={account.avatarUrl}
+                    alt={account.nickname}
+                    referrerPolicy="no-referrer"
+                    className="h-11 w-11 rounded-full border border-white/20 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/10">
+                    <UserCheck className={cn('h-5 w-5', accentText)} />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-bold text-white">{account.nickname}</p>
+                  <p className="mt-0.5 text-[11px] text-white/55">
+                    ID: {account.uid} · 已同步 {account.playlists.length} 个云端歌单
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  onClick={onOpenLibrary}
+                  className="btn-3d-tactile h-8 rounded-full bg-white px-3.5 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
+                >
+                  <Library className="mr-1.5 h-3.5 w-3.5" />
+                  查看歌单
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void onRefresh()}
+                  className="h-8 rounded-full bg-white/10 px-3 text-xs text-white hover:bg-white/15"
+                >
+                  <RefreshCw className={cn('mr-1 h-3.5 w-3.5', busy && 'animate-spin')} />
+                  同步
+                </Button>
+                {account.authMode !== 'cookie' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={submitting}
+                    onClick={() => void handleWebLogin()}
+                    className="h-8 rounded-full border-cyan-400/35 bg-cyan-400/12 px-3 text-xs text-cyan-200 hover:bg-cyan-400/20"
+                  >
+                    <Globe className="mr-1 h-3.5 w-3.5" />
+                    网页升级授权
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void onDisconnect()}
+                  className="ml-auto h-8 rounded-full px-2.5 text-xs text-white/60 hover:bg-rose-500/15 hover:text-rose-300"
+                >
+                  <LogOut className="mr-1 h-3.5 w-3.5" />
+                  断开
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* 三通道切页：QQ/UID 极速同步 | 官方网页登录 | Cookie 粘贴 */}
+              <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1">
+                <button
+                  type="button"
+                  onClick={() => setLoginTab('uid')}
+                  className={cn(
+                    'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition',
+                    loginTab === 'uid'
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-white/65 hover:text-white',
+                  )}
+                >
+                  <UserRound className="h-3 w-3" />
+                  {isNetease ? 'UID 同步' : 'QQ 号直连'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoginTab('web')}
+                  className={cn(
+                    'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition',
+                    loginTab === 'web'
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-white/65 hover:text-white',
+                  )}
+                >
+                  <Globe className="h-3 w-3" />
+                  网页登录
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLoginTab('cookie')}
+                  className={cn(
+                    'flex items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] font-medium transition',
+                    loginTab === 'cookie'
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-white/65 hover:text-white',
+                  )}
+                >
+                  <KeyRound className="h-3 w-3" />
+                  Cookie
+                </button>
+              </div>
+
+              {loginTab === 'web' ? (
+                <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+                  <p className="text-xs leading-relaxed text-white/65">
+                    {isNativeApp()
+                      ? `在应用内直接打开${brandName}官方登录页，登录后自动捕获授权 Cookie，解锁「我喜欢」、私密歌单与官方高品直连。`
+                      : isNetease
+                        ? '支持使用手机「网易云音乐」App 直接扫码完成官方授权，免复制 Cookie。'
+                        : '手机 APK 端点击即可在软件内弹出 QQ 音乐官方网页登录窗口自动捕 Cookie；电脑端可直达官网或切回「QQ 号直连」1 秒同步歌单。'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      disabled={submitting}
+                      onClick={() => void handleWebLogin()}
+                      className="btn-3d-tactile h-9 rounded-full bg-white px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
+                    >
+                      {submitting ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : isNetease && !isNativeApp() ? (
+                        <QrCode className="mr-1.5 h-3.5 w-3.5" />
+                      ) : (
+                        <ExternalLink className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      {isNativeApp()
+                        ? `打开内置${brandName}网页登录`
+                        : isNetease
+                          ? '打开官方二维码扫码登录'
+                          : '前往 QQ 音乐官网登录'}
+                    </Button>
+                    {isNetease && isNativeApp() && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void startNeteaseQrLogin()}
+                        className="h-9 rounded-full border-white/16 bg-white/[0.06] px-3.5 text-xs text-white"
+                      >
+                        <QrCode className="mr-1.5 h-3.5 w-3.5 text-rose-300" />
+                        二维码扫码
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitForm} className="space-y-2.5">
+                  {loginTab === 'uid' ? (
+                    <Input
+                      value={inputVal}
+                      onChange={(e) => setInputVal(e.target.value)}
+                      placeholder={
+                        isNetease
+                          ? '输入网易云纯数字 UID 或个人主页链接'
+                          : '直接输入 QQ 号（例如 3024966858）'
+                      }
+                      className="h-10 rounded-xl border-white/14 bg-white/[0.06] text-xs text-white placeholder:text-white/40"
+                    />
+                  ) : (
+                    <textarea
+                      value={inputVal}
+                      onChange={(e) => setInputVal(e.target.value)}
+                      rows={2}
+                      placeholder={
+                        isNetease
+                          ? '粘贴含 MUSIC_U=... 的网页端 Cookie'
+                          : '粘贴含 uin 与 qm_keyst 的 QQ 音乐网页端 Cookie'
+                      }
+                      className="w-full rounded-xl border border-white/14 bg-white/[0.06] p-2.5 font-mono text-[11px] text-white placeholder:text-white/40 focus:border-cyan-400/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60"
+                    />
+                  )}
+
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] text-white/45">
+                      {loginTab === 'uid'
+                        ? '免密秒同步你的自建歌单与曲目'
+                        : '凭据仅保存在本机设备'}
+                    </span>
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={submitting || !inputVal.trim()}
+                      className="btn-3d-tactile h-8 shrink-0 rounded-full bg-white px-4 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
+                    >
+                      {submitting ? <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" /> : null}
+                      立即接入
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
+      </SpatialCard3D>
+
+      {/* 网易云官方扫码登录弹窗 */}
+      {isNetease && (
+        <Dialog
+          open={qrOpen}
+          onOpenChange={(open) => {
+            setQrOpen(open);
+            if (!open) stopQrPolling();
+          }}
+        >
+          <DialogContent className="glass-3d-slab max-w-xs border-white/15 text-center text-white">
+            <DialogHeader>
+              <DialogTitle className="text-center text-base">网易云音乐扫码登录</DialogTitle>
+              <DialogDescription className="text-center text-xs text-white/60">
+                直连网易云官方授权接口，扫码后自动同步私密歌单与每日推荐
+              </DialogDescription>
+            </DialogHeader>
+            <div className="flex flex-col items-center gap-3 py-2">
+              {qrDataUrl ? (
+                <div className="overflow-hidden rounded-2xl border-4 border-white bg-white p-1 shadow-xl">
+                  <img src={qrDataUrl} alt="网易云登录二维码" className="h-48 w-48" />
+                </div>
+              ) : (
+                <div className="flex h-48 w-48 items-center justify-center rounded-2xl bg-white/10">
+                  <Loader2 className="h-8 w-8 animate-spin text-rose-300" />
+                </div>
+              )}
+              <p className="text-xs font-medium text-white/80">{qrStatusText}</p>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => void startNeteaseQrLogin()}
+                className="rounded-full bg-white/10 px-4 text-xs text-white hover:bg-white/15"
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                刷新二维码
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+/** 网易云音乐 & QQ 音乐双平台个人账号接入卡片组 */
+export function AccountConnectCards() {
+  const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
+  const qqAccount = useLinseStore((s) => s.qqAccount);
+  const accountBusy = useLinseStore((s) => s.accountBusy);
+  const connectNetease = useLinseStore((s) => s.connectNetease);
+  const disconnectNetease = useLinseStore((s) => s.disconnectNetease);
+  const refreshNeteaseAccount = useLinseStore((s) => s.refreshNeteaseAccount);
+  const connectQQ = useLinseStore((s) => s.connectQQ);
+  const disconnectQQ = useLinseStore((s) => s.disconnectQQ);
+  const refreshQQAccount = useLinseStore((s) => s.refreshQQAccount);
+  const setActiveTab = useLinseStore((s) => s.setActiveTab);
+
+  return (
+    <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <SingleAccountCard
+        provider="netease"
+        account={neteaseAccount}
+        busy={accountBusy}
+        onConnect={connectNetease}
+        onDisconnect={disconnectNetease}
+        onRefresh={refreshNeteaseAccount}
+        onOpenLibrary={() => setActiveTab('library')}
+      />
+      <SingleAccountCard
+        provider="qq"
+        account={qqAccount}
+        busy={accountBusy}
+        onConnect={connectQQ}
+        onDisconnect={disconnectQQ}
+        onRefresh={refreshQQAccount}
+        onOpenLibrary={() => setActiveTab('library')}
+      />
+    </section>
+  );
+}

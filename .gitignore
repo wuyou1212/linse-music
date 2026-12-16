@@ -1,0 +1,20 @@
+# Dependencies & Web Build
+node_modules/
+dist/
+.vite/
+*.tsbuildinfo
+
+# Built Android artifacts
+*.apk
+*.aab
+*.ap_
+
+# Local secrets & OS junk
+.env
+.env.local
+.env.*.local
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
