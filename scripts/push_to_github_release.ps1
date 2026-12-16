@@ -30,17 +30,17 @@ if (-not (Test-Path ".git")) {
     git branch -M main
 }
 
-$defaultRepo = "https://github.com/wuyou1212/linse.git"
+$defaultRepo = "https://github.com/wuyou1212/linse-music.git"
 $existingOrigin = (git remote get-url origin 2>$null)
 if ([string]::IsNullOrWhiteSpace($existingOrigin)) {
     $existingOrigin = $defaultRepo
 }
 
 Write-Host "默认绑定云发布仓库: $existingOrigin" -ForegroundColor Green
-Write-Host "提示：如果是第一次发版且还没建仓库，请先在 GitHub 建一个 Public 空仓库 linse（输入 new 可直接打开创建页）" -ForegroundColor Yellow
+Write-Host "提示：如果是第一次发版且还没建仓库，请先在 GitHub 建一个 Public 空仓库 linse-music（输入 new 可直接打开创建页）" -ForegroundColor Yellow
 $override = Read-Host "直接按回车使用该仓库 / 输入 new 打开新建仓库页 / 或粘贴其他仓库链接"
 if ($override.Trim().ToLower() -eq "new") {
-    Start-Process "https://github.com/new?name=linse&visibility=public"
+    Start-Process "https://github.com/new?name=linse-music&visibility=public"
     Read-Host "在浏览器点击 Create repository 建好仓库后，回到这里按回车继续推送"
     $repoUrl = $existingOrigin.Trim()
 } elseif ([string]::IsNullOrWhiteSpace($override)) {

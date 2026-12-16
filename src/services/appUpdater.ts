@@ -5,7 +5,7 @@ export const APP_VERSION = '2.5.0';
 export const APP_VERSION_CODE = 7;
 
 /** 默认绑定云端 GitHub 仓库（与「图书馆」wuyou1212/library 同款自动发版方案） */
-export const DEFAULT_GITHUB_REPO = 'wuyou1212/linse';
+export const DEFAULT_GITHUB_REPO = 'wuyou1212/linse-music';
 
 export type UpdateChannel = 'github_cn' | 'gitee' | 'custom_json';
 

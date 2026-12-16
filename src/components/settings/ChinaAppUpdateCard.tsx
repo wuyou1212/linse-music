@@ -281,7 +281,7 @@ export function ChinaAppUpdateCard() {
               <Input
                 value={config.giteeRepo}
                 onChange={(e) => updateCfg({ giteeRepo: e.target.value })}
-                placeholder="例如 wuyou1212/linse"
+                placeholder="例如 wuyou1212/linse-music"
                 className="h-9 rounded-xl border-white/15 bg-white/[0.06] text-xs text-white"
               />
             </div>
