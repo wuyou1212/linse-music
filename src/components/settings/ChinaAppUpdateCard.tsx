@@ -36,7 +36,7 @@ function formatMb(bytes?: number): string {
 
 /**
  * 设置页「检查软件更新（GitHub 云端发布 + 国内多镜像加速）」模块：
- * - 默认零配置直连 wuyou1212/linse 的 GitHub Releases（与「图书馆」同款自动发版架构）
+ * - 默认零配置直连 wuyou1212/linse-music 的 GitHub Releases（与「图书馆」同款自动发版架构）
  * - 自动轮询多条国内加速节点探测 update_manifest.json 与流式下载 APK，覆盖安装不丢数据
  * - 完整处理 Android 8+「允许安装未知来源应用」权限引导与已下载包的「立即安装」复点
  */

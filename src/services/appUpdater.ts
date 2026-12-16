@@ -26,8 +26,8 @@ export const CHINA_GITHUB_MIRRORS: ChinaMirrorOption[] = [
 
 export interface UpdateConfig {
   channel: UpdateChannel;
-  githubRepo: string;        // 默认 wuyou1212/linse
-  giteeRepo: string;         // 可选 Gitee 仓库，例如 wuyou1212/linse
+  githubRepo: string;        // 默认 wuyou1212/linse-music
+  giteeRepo: string;         // 可选 Gitee 仓库，例如 wuyou1212/linse-music
   mirrorId: string;          // 默认 ghproxy_com
   customManifestUrl: string; // 可选自定义国内直链 JSON
 }
@@ -278,7 +278,7 @@ function parseManifestOrReleasePayload(
 
 /**
  * 统一国内检查更新引擎（与「图书馆」AppUpdateEngine 同源架构）：
- * - 默认走 GitHub Releases（wuyou1212/linse），依次探测 update_manifest.json（Releases + main 分支）与 Releases API
+ * - 默认走 GitHub Releases（wuyou1212/linse-music），依次探测 update_manifest.json（Releases + main 分支）与 Releases API
  * - 内置多条国内高速代理自动回退（gh-proxy.com / gh-proxy.net / v6.gh-proxy.com / ghfast.top / 直连），国内无代理直达
  * - 同时保留 Gitee 直连与自定义国内 JSON 清单作为可选扩展通道
  */
@@ -291,7 +291,7 @@ export async function checkChinaAppUpdate(cfg: UpdateConfig): Promise<UpdateChec
       .replace(/\.git$/i, '')
       .replace(/\/+$/, '');
     if (!repo || !repo.includes('/')) {
-      throw new Error('请填写有效的 GitHub 仓库路径（如 wuyou1212/linse）');
+      throw new Error('请填写有效的 GitHub 仓库路径（如 wuyou1212/linse-music）');
     }
 
     const latestReleaseManifest = `https://github.com/${repo}/releases/latest/download/update_manifest.json`;
