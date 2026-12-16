@@ -1,17 +1,17 @@
 {
   "repo": "wuyou1212/linse-music",
-  "updatedAt": "2026-12-16T11:10:00Z",
-  "version": "2.5.0",
-  "versionCode": 7,
-  "name": "Linse v2.5.0",
-  "changelog": "1. 移除设置页 Navidrome 私有曲库与数据备份卡片\n2. 重构极简首页「黑胶唱片阁」，非首页（乐土/曲库/设置）隐藏外层品牌顶栏\n3. 乐土 3D 无限画布新增双指捏合缩放（0.48x–1.65x）\n4. 升级外语歌中文双语翻译歌词（去别名括号、网易云双语优先、自动中译兜底）\n5. 对齐「图书馆」GitHub 云端自动编译发版 + 国内多线路加速一键自更新",
-  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.5.0/Linse-v2.5.0.apk",
-  "size": 9612929,
+  "updatedAt": "2026-12-16T12:35:00Z",
+  "version": "2.6.0",
+  "versionCode": 8,
+  "name": "Linse v2.6.0",
+  "changelog": "Linse v2.6.0\n\n1. 移除「乐土」页面顶部厚重刘海控制栏，3D 无限画布真正铺满全屏，仅保留顶部浮空换源胶囊\n2. 根治安卓手机 GPU 半精度（fp16）着色器精度塌陷导致「流体波浪」变灰的问题，手机端现可完整呈现流动丝绸光影波浪\n3. 全屏舞台右上新增显眼「流体波浪」视觉模式直达按钮与 6 宫格模式选择器，一键切换流体波浪 / 海雾 HUD / 镜台 / 群唱\n4. 新增软件启动自动检查更新弹窗，后续发版打开软件即刻提示一键国内加速更新",
+  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.6.0/Linse-v2.6.0.apk",
+  "size": 9615189,
   "android": {
-    "versionName": "2.5.0",
-    "versionCode": 7,
-    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.5.0/Linse-v2.5.0.apk",
-    "sizeBytes": 9612929,
-    "notes": "1. 移除设置页 Navidrome 私有曲库与数据备份卡片\n2. 重构极简首页「黑胶唱片阁」，非首页（乐土/曲库/设置）隐藏外层品牌顶栏\n3. 乐土 3D 无限画布新增双指捏合缩放（0.48x–1.65x）\n4. 升级外语歌中文双语翻译歌词（去别名括号、网易云双语优先、自动中译兜底）\n5. 对齐「图书馆」GitHub 云端自动编译发版 + 国内多线路加速一键自更新"
+    "versionName": "2.6.0",
+    "versionCode": 8,
+    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.6.0/Linse-v2.6.0.apk",
+    "sizeBytes": 9615189,
+    "notes": "Linse v2.6.0\n\n1. 移除「乐土」页面顶部厚重刘海控制栏，3D 无限画布真正铺满全屏，仅保留顶部浮空换源胶囊\n2. 根治安卓手机 GPU 半精度（fp16）着色器精度塌陷导致「流体波浪」变灰的问题，手机端现可完整呈现流动丝绸光影波浪\n3. 全屏舞台右上新增显眼「流体波浪」视觉模式直达按钮与 6 宫格模式选择器，一键切换流体波浪 / 海雾 HUD / 镜台 / 群唱\n4. 新增软件启动自动检查更新弹窗，后续发版打开软件即刻提示一键国内加速更新"
   }
 }

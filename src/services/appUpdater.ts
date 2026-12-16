@@ -1,8 +1,8 @@
 import { httpRequest } from '@/services/httpBridge';
 
 /** 当前客户端内置版本号（与 android/app/build.gradle 保持同步） */
-export const APP_VERSION = '2.5.0';
-export const APP_VERSION_CODE = 7;
+export const APP_VERSION = '2.6.0';
+export const APP_VERSION_CODE = 8;
 
 /** 默认绑定云端 GitHub 仓库（与「图书馆」wuyou1212/library 同款自动发版方案） */
 export const DEFAULT_GITHUB_REPO = 'wuyou1212/linse-music';
@@ -30,6 +30,7 @@ export interface UpdateConfig {
   giteeRepo: string;         // 可选 Gitee 仓库，例如 wuyou1212/linse-music
   mirrorId: string;          // 默认 ghproxy_com
   customManifestUrl: string; // 可选自定义国内直链 JSON
+  autoCheckOnLaunch?: boolean; // 启动软件时自动检测新版本并弹窗提醒（默认开启）
 }
 
 export interface UpdateCheckResult {
@@ -56,6 +57,7 @@ export const DEFAULT_UPDATE_CONFIG: UpdateConfig = {
   giteeRepo: '',
   mirrorId: 'ghproxy_com',
   customManifestUrl: '',
+  autoCheckOnLaunch: true,
 };
 
 export function loadUpdateConfig(): UpdateConfig {

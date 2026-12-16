@@ -15,6 +15,7 @@ import { SpatialCard3D } from '@/components/spatial/SpatialCard3D';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import {
   APP_VERSION,
   checkChinaAppUpdate,
@@ -213,6 +214,18 @@ export function ChinaAppUpdateCard() {
             {checking ? '检查中...' : '检查更新'}
           </Button>
         </div>
+      </div>
+
+      {/* 启动自动弹窗提醒开关 */}
+      <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5">
+        <div>
+          <p className="text-xs font-medium text-white">启动软件时自动检查更新</p>
+          <p className="text-[11px] text-white/45">发现云端新版本时在首页自动弹窗提示一键更新</p>
+        </div>
+        <Switch
+          checked={config.autoCheckOnLaunch !== false}
+          onCheckedChange={(checked) => updateCfg({ autoCheckOnLaunch: checked })}
+        />
       </div>
 
       {/* 可折叠更新通道与加速线路配置 */}

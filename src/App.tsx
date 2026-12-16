@@ -18,6 +18,7 @@ import { FoliaPlayerBar } from '@/components/folia/FoliaPlayerBar';
 import { QueueDialog } from '@/components/folia/StageDialogs';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { NowPlayingStageOverlay } from '@/components/elysium/NowPlayingStageOverlay';
+import { StartupUpdatePrompt } from '@/components/settings/StartupUpdatePrompt';
 import { DiscoverPage } from '@/pages/DiscoverPage';
 import { ElysiumPage } from '@/pages/ElysiumPage';
 import { LibraryPage } from '@/pages/LibraryPage';
@@ -356,7 +357,7 @@ function LinseShell() {
             className={cn(
               'min-h-0 flex-1',
               inElysium
-                ? 'overflow-hidden px-2 pb-1 pt-1 sm:px-3 lg:p-0'
+                ? 'overflow-hidden p-0'
                 : cn(
                     'linse-scroll overflow-y-auto px-4 sm:px-6 lg:px-4 lg:pt-2',
                     activeTab === 'discover' ? 'pt-2' : 'safe-top pt-4 lg:pt-2',
@@ -425,6 +426,9 @@ function LinseShell() {
 
       {/* 全局待播队列弹窗 */}
       <QueueDialog />
+
+      {/* 启动自动检查更新弹窗 */}
+      <StartupUpdatePrompt />
 
       {/* 玻璃质感全局消息提醒 */}
       <Toaster

@@ -598,7 +598,7 @@ export function SettingsPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-base font-bold text-white">Linse</span>
-                <Badge className="bg-white/12 text-[10px] text-cyan-200">v2.5</Badge>
+                <Badge className="bg-white/12 text-[10px] text-cyan-200">v2.6</Badge>
               </div>
               <p className="mt-1 text-xs text-white/65">
                 作者：<span className="font-semibold text-white">阿良木</span>

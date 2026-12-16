@@ -5,8 +5,6 @@ import {
   ArrowLeftRight,
   ArrowUp,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Heart,
   ListMusic,
@@ -39,7 +37,7 @@ import { FluidMarbleShader } from '@/components/elysium/FluidMarbleShader';
 import { ElysiumVectorCanvas } from '@/components/elysium/ElysiumVectorCanvas';
 import { ElysiumStageRenderer } from '@/components/elysium/ElysiumStageRenderer';
 import { EQ_PRESETS, useLinseStore } from '@/store/useLinseStore';
-import type { ElysiumFilter, ElysiumMode, ElysiumThemePreset } from '@/types/music';
+import type { ElysiumFilter, ElysiumMode } from '@/types/music';
 import { cn } from '@/lib/utils';
 
 type PanelTab = 'visual' | 'audio' | 'playback' | 'queue';
@@ -54,8 +52,8 @@ const ELYSIUM_MODES: Array<{ id: ElysiumMode; label: string }> = [
 ];
 
 const ELYSIUM_FILTERS: Array<{ id: ElysiumFilter; label: string }> = [
-  { id: 'ai_dark', label: 'AI Dark' },
-  { id: 'sea_mist', label: '海雾暗涌' },
+  { id: 'ai_dark', label: 'AI 随封面' },
+  { id: 'sea_mist', label: '海雾流金' },
   { id: 'indigo_star', label: '靛青星屑' },
   { id: 'monet', label: '莫奈光影' },
   { id: 'amber_dusk', label: '琥珀余晖' },
@@ -92,7 +90,6 @@ export function NowPlayingStageOverlay() {
   const elysiumMode = useLinseStore((s) => s.elysiumMode);
   const elysiumFilter = useLinseStore((s) => s.elysiumFilter);
   const elysiumBlurStyle = useLinseStore((s) => s.elysiumBlurStyle);
-  const elysiumThemePreset = useLinseStore((s) => s.elysiumThemePreset);
   const elysiumIntensity = useLinseStore((s) => s.elysiumIntensity);
   const settings = useLinseStore((s) => s.settings);
   const lyrics = useLinseStore((s) => s.lyrics);
@@ -109,7 +106,6 @@ export function NowPlayingStageOverlay() {
   const setElysiumMode = useLinseStore((s) => s.setElysiumMode);
   const setElysiumFilter = useLinseStore((s) => s.setElysiumFilter);
   const setElysiumBlurStyle = useLinseStore((s) => s.setElysiumBlurStyle);
-  const setElysiumThemePreset = useLinseStore((s) => s.setElysiumThemePreset);
   const setElysiumIntensity = useLinseStore((s) => s.setElysiumIntensity);
   const adjustLyricOffset = useLinseStore((s) => s.adjustLyricOffset);
   const applyEqPreset = useLinseStore((s) => s.applyEqPreset);
@@ -140,17 +136,6 @@ export function NowPlayingStageOverlay() {
 
   const modeIndex = Math.max(0, ELYSIUM_MODES.findIndex((m) => m.id === elysiumMode));
   const filterIndex = Math.max(0, ELYSIUM_FILTERS.findIndex((f) => f.id === elysiumFilter));
-
-  const stepMode = (delta: number) => {
-    const next = ELYSIUM_MODES[(modeIndex + delta + ELYSIUM_MODES.length) % ELYSIUM_MODES.length];
-    setElysiumMode(next.id);
-  };
-
-  const stepFilter = (delta: number) => {
-    const next =
-      ELYSIUM_FILTERS[(filterIndex + delta + ELYSIUM_FILTERS.length) % ELYSIUM_FILTERS.length];
-    setElysiumFilter(next.id);
-  };
 
   // 以真实音频流时长为准，避免歌单旧元数据偏长导致后半段未播完即触发下一首
   const effectiveDuration = durationSec > 0 ? durationSec : Math.max(currentTrack?.durationSec || 0, 1);
@@ -258,7 +243,20 @@ export function NowPlayingStageOverlay() {
               </button>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPanelTab('visual');
+                  setPanelOpen(true);
+                }}
+                aria-label="切换舞台视觉模式"
+                className="flex h-9 shrink-0 items-center gap-1 rounded-full border border-sky-300/35 bg-black/38 px-2.5 text-[11px] font-medium text-sky-100 backdrop-blur-xl transition hover:border-sky-300/65 hover:bg-black/60"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-sky-300" />
+                <span>{ELYSIUM_MODES[modeIndex]?.label || '流体波浪'}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => setTrackSwitchOpen(true)}
@@ -501,87 +499,79 @@ export function NowPlayingStageOverlay() {
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between rounded-xl bg-white/[0.04] px-2 py-1.5 text-[11px]">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => stepMode(-1)}
-                            className="rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-                          >
-                            <ChevronLeft className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="text-white/80">发光</span>
+                      <div className="space-y-1.5 rounded-xl bg-white/[0.04] p-2">
+                        <div className="flex items-center justify-between text-[10px] text-white/60">
+                          <span>演出视觉模式</span>
+                          <span className="text-sky-200">{ELYSIUM_MODES[modeIndex]?.label}</span>
                         </div>
-                        <div className="flex items-center gap-1">
-                          <Badge className="h-5 bg-white/12 px-2 text-[10px] text-sky-200">
-                            {ELYSIUM_MODES[modeIndex]?.label}
-                          </Badge>
-                          <button
-                            type="button"
-                            onClick={() => stepMode(1)}
-                            className="rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-                          >
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between rounded-xl bg-white/[0.04] px-2 py-1.5 text-[11px]">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setElysiumBlurStyle(elysiumBlurStyle === 'fluid' ? 'soft' : 'fluid')
-                            }
-                            className="rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-                          >
-                            <ChevronLeft className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="text-white/80">模糊</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setElysiumBlurStyle(elysiumBlurStyle === 'fluid' ? 'soft' : 'fluid')
-                            }
-                            className="rounded-md bg-white/12 px-2 py-0.5 text-[10px] font-medium text-white"
-                          >
-                            {elysiumBlurStyle === 'fluid' ? '流体' : '轻柔'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => stepFilter(1)}
-                            className="rounded p-0.5 text-white/60 hover:bg-white/10 hover:text-white"
-                          >
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          </button>
+                        <div className="grid grid-cols-3 gap-1">
+                          {ELYSIUM_MODES.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => {
+                                setElysiumMode(m.id);
+                                if (m.id === 'fluid_wave') {
+                                  setElysiumBlurStyle('fluid');
+                                }
+                              }}
+                              className={cn(
+                                'rounded-lg px-1 py-1.5 text-[10px] font-medium transition',
+                                elysiumMode === m.id
+                                  ? 'bg-sky-400 font-semibold text-zinc-950 shadow-sm'
+                                  : 'bg-white/[0.06] text-white/75 hover:bg-white/12 hover:text-white',
+                              )}
+                            >
+                              {m.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-1 rounded-xl bg-white/[0.05] p-1">
-                        {(
-                          [
-                            { id: 'default', label: '默认', filter: 'sea_mist' as ElysiumFilter },
-                            { id: 'ai', label: 'AI 主题', filter: 'ai_dark' as ElysiumFilter },
-                            { id: 'custom', label: '自定义', filter: 'monet' as ElysiumFilter },
-                          ] as Array<{ id: ElysiumThemePreset; label: string; filter: ElysiumFilter }>
-                        ).map((preset) => (
+                      <div className="flex items-center justify-between rounded-xl bg-white/[0.04] px-2.5 py-1.5 text-[11px]">
+                        <span className="text-white/75">背景流体</span>
+                        <div className="flex items-center gap-1 rounded-lg bg-white/[0.06] p-0.5">
                           <button
-                            key={preset.id}
                             type="button"
-                            onClick={() => {
-                              setElysiumThemePreset(preset.id);
-                              setElysiumFilter(preset.filter);
-                            }}
+                            onClick={() => setElysiumBlurStyle('fluid')}
                             className={cn(
-                              'rounded-lg py-1 text-[10px] font-medium transition',
-                              elysiumThemePreset === preset.id
-                                ? 'bg-white text-zinc-950 shadow-sm'
-                                : 'text-white/60 hover:text-white',
+                              'rounded-md px-2 py-0.5 text-[10px] font-medium transition',
+                              elysiumBlurStyle === 'fluid'
+                                ? 'bg-white text-zinc-950'
+                                : 'text-white/65 hover:text-white',
                             )}
                           >
-                            {preset.label}
+                            流体波浪
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setElysiumBlurStyle('soft')}
+                            className={cn(
+                              'rounded-md px-2 py-0.5 text-[10px] font-medium transition',
+                              elysiumBlurStyle === 'soft'
+                                ? 'bg-white text-zinc-950'
+                                : 'text-white/65 hover:text-white',
+                            )}
+                          >
+                            轻柔雾化
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1 rounded-xl bg-white/[0.04] p-1.5">
+                        {ELYSIUM_FILTERS.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setElysiumFilter(f.id)}
+                            className={cn(
+                              'rounded-lg px-2 py-1 text-[10px] font-medium transition',
+                              elysiumFilter === f.id
+                                ? 'bg-white text-zinc-950 shadow-sm'
+                                : 'text-white/65 hover:bg-white/10 hover:text-white',
+                            )}
+                          >
+                            {f.label}
                           </button>
                         ))}
                       </div>

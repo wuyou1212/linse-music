@@ -2,16 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Check,
-  ChevronDown,
   Compass,
   Disc3,
   Move,
   Play,
   RefreshCw,
-  Search,
   Sparkles,
   Waves,
-  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -25,7 +22,6 @@ import {
 } from '@/components/ui/dialog';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { buildDiscoverSourceOptions } from '@/services/sources/sourceDiscoverFeed';
-import { searchAllSources } from '@/services/musicAggregator';
 import { useLinseStore } from '@/store/useLinseStore';
 import type { MusicTrack } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -111,7 +107,6 @@ export function ElysiumPage() {
   const plugins = useLinseStore((s) => s.plugins);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
-  const subsonic = useLinseStore((s) => s.settings.subsonic);
   const palette = useLinseStore((s) => s.palette);
 
   const selectDiscoverSource = useLinseStore((s) => s.selectDiscoverSource);
@@ -120,9 +115,6 @@ export function ElysiumPage() {
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
 
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
-  const [wallQuery, setWallQuery] = useState('');
-  const [wallSearching, setWallSearching] = useState(false);
-  const [wallSearchTracks, setWallSearchTracks] = useState<MusicTrack[] | null>(null);
   const [centeredSlot, setCenteredSlot] = useState<number>(0);
   const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
   const [isDraggingUI, setIsDraggingUI] = useState(false);
@@ -182,10 +174,7 @@ export function ElysiumPage() {
     [neteaseAccount, qqAccount, plugins, favorites.length, localTracks.length],
   );
 
-  const activeSourceMeta =
-    sourceOptions.find((o) => o.id === discoverSourceId) || sourceOptions[0];
-
-  const displayTracks = wallSearchTracks ?? discoverTracks;
+  const displayTracks = discoverTracks;
 
   const slotTracks = useMemo(() => {
     if (displayTracks.length === 0) return [] as MusicTrack[];
@@ -534,181 +523,9 @@ export function ElysiumPage() {
     openElysiumStage();
   };
 
-  const handleWallSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const q = wallQuery.trim();
-    if (!q) {
-      setWallSearchTracks(null);
-      return;
-    }
-    setWallSearching(true);
-    try {
-      const res = await searchAllSources({
-        keyword: q,
-        filterPlatform: 'all',
-        plugins,
-        subsonic,
-        localTracks,
-        neteaseAccount,
-        qqAccount,
-      });
-      setWallSearchTracks(res.tracks);
-      recenterCanvas();
-    } finally {
-      setWallSearching(false);
-    }
-  };
-
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden rounded-[26px] border border-white/10 bg-[#07080d]">
-      {/* 顶部唯一悬浮玻璃控制条（移动端融合安全顶栏，零重复搜索与舞台按钮） */}
-      <header className="safe-top relative z-40 flex flex-col gap-2 border-b border-white/8 bg-[#0b0d15]/84 px-3 py-2.5 backdrop-blur-xl sm:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSourceModalOpen(true)}
-              className="btn-3d-tactile glass-3d-dock flex h-9 items-center gap-2 rounded-full px-3.5 text-xs font-semibold text-white transition hover:border-cyan-400/50"
-            >
-              <span
-                className="h-2 w-2 rounded-full shadow-[0_0_8px_currentColor]"
-                style={{
-                  backgroundColor: activeSourceMeta?.accent || '#22d3ee',
-                  color: activeSourceMeta?.accent || '#22d3ee',
-                }}
-              />
-              <span className="max-w-[120px] truncate sm:max-w-[190px]">
-                {wallSearchTracks ? `画廊检索：${wallQuery}` : activeSourceMeta?.label || '切换音乐源'}
-              </span>
-              <ChevronDown className="h-3.5 w-3.5 text-white/60" />
-            </button>
-
-            <Button
-              size="icon"
-              variant="ghost"
-              title="刷新当前源画布"
-              disabled={discoverLoading}
-              onClick={() => {
-                setWallSearchTracks(null);
-                setWallQuery('');
-                void refreshDiscover(discoverSourceId);
-              }}
-              className="h-9 w-9 rounded-full border border-white/10 bg-white/[0.05] text-white/75 hover:bg-white/12 hover:text-cyan-200"
-            >
-              <RefreshCw className={cn('h-3.5 w-3.5', discoverLoading && 'animate-spin')} />
-            </Button>
-
-            {/* 快捷缩放微调与复位胶囊（同步反映双指捏合倍率） */}
-            <div className="hidden items-center gap-0.5 rounded-full border border-white/10 bg-white/[0.05] px-1 py-0.5 sm:flex">
-              <button
-                type="button"
-                aria-label="缩小画布"
-                onClick={() => applyZoomTarget(userZoomTargetRef.current - 0.16)}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title="点击复位 100%"
-                onClick={recenterCanvas}
-                className="tabular-nums px-1.5 font-mono text-[10px] text-white/75 hover:text-cyan-200"
-              >
-                {zoomPct}%
-              </button>
-              <button
-                type="button"
-                aria-label="放大画布"
-                onClick={() => applyZoomTarget(userZoomTargetRef.current + 0.16)}
-                className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            {zoomPct !== 100 && (
-              <button
-                type="button"
-                onClick={recenterCanvas}
-                aria-label="复位画布缩放"
-                className="tabular-nums flex h-9 items-center gap-1 rounded-full border border-cyan-400/35 bg-cyan-400/12 px-2.5 font-mono text-[10px] text-cyan-200 sm:hidden"
-              >
-                <Compass className="h-3 w-3" />
-                {zoomPct}%
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-1 items-center justify-end gap-2">
-            <form onSubmit={handleWallSearch} className="relative flex-1 max-w-[180px] sm:max-w-[240px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-white/45" />
-              <input
-                value={wallQuery}
-                onChange={(e) => setWallQuery(e.target.value)}
-                placeholder="搜已导音源..."
-                className="h-9 w-full rounded-full border border-white/12 bg-white/[0.06] pl-8 pr-7 text-xs text-white placeholder:text-white/40 focus:border-cyan-400/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/55"
-              />
-              {(wallQuery || wallSearchTracks) && (
-                <button
-                  type="button"
-                  aria-label="恢复源画布"
-                  onClick={() => {
-                    setWallQuery('');
-                    setWallSearchTracks(null);
-                  }}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-white/50 hover:bg-white/10 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </form>
-
-            {currentTrack && (
-              <button
-                type="button"
-                onClick={() => openElysiumStage()}
-                className="btn-3d-tactile flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 text-xs font-semibold text-zinc-950 shadow-md hover:bg-zinc-100"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-sky-600" />
-                <span className="hidden sm:inline">展开全屏舞台</span>
-                <span className="sm:hidden">舞台</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* 快捷音乐源横滑条 */}
-        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {sourceOptions.map((opt) => {
-            const active = !wallSearchTracks && opt.id === discoverSourceId;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => {
-                  setWallSearchTracks(null);
-                  setWallQuery('');
-                  void selectDiscoverSource(opt.id);
-                }}
-                className={cn(
-                  'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium transition',
-                  active
-                    ? 'border-white/40 bg-white text-zinc-950 shadow-sm'
-                    : 'border-white/10 bg-white/[0.04] text-white/65 hover:border-white/25 hover:text-white',
-                )}
-              >
-                <span
-                  className="h-1.5 w-1.5 rounded-full"
-                  style={{ backgroundColor: opt.accent }}
-                />
-                <span>{opt.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </header>
-
-      {/* ==================== 全向可拖动 + 双指缩放的 3D 动感无限画布视口 ==================== */}
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#07080d] lg:rounded-[26px] lg:border lg:border-white/10">
+      {/* ==================== 全屏无刘海 · 全向可拖动 + 双指缩放 3D 动感无限画布 ==================== */}
       <div
         ref={viewportRef}
         onPointerDown={handlePointerDown}
@@ -721,6 +538,91 @@ export function ElysiumPage() {
           isDraggingUI ? 'cursor-grabbing' : 'cursor-grab',
         )}
       >
+        {/* 顶部无背景浮空切换源微胶囊（去除顶部刘海黑框，唱片可直达屏幕最顶端） */}
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="safe-top pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 px-3 pt-2 sm:px-4 sm:pt-3"
+        >
+          <div className="no-scrollbar pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
+            {sourceOptions.map((opt) => {
+              const active = opt.id === discoverSourceId;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => void selectDiscoverSource(opt.id)}
+                  className={cn(
+                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-xl transition',
+                    active
+                      ? 'border-white/45 bg-white/92 text-zinc-950 shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
+                      : 'border-white/12 bg-black/45 text-white/75 hover:border-white/30 hover:text-white',
+                  )}
+                >
+                  <span
+                    className="h-1.5 w-1.5 rounded-full"
+                    style={{ backgroundColor: opt.accent }}
+                  />
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+            {zoomPct !== 100 && (
+              <button
+                type="button"
+                onClick={recenterCanvas}
+                aria-label="复位画布缩放"
+                className="tabular-nums flex h-7 items-center gap-1 rounded-full border border-cyan-400/40 bg-black/55 px-2.5 font-mono text-[10px] text-cyan-200 backdrop-blur-xl"
+              >
+                <Compass className="h-3 w-3" />
+                {zoomPct}%
+              </button>
+            )}
+            <button
+              type="button"
+              title="刷新当前源画布"
+              disabled={discoverLoading}
+              onClick={() => void refreshDiscover(discoverSourceId)}
+              className="flex h-7 w-7 items-center justify-center rounded-full border border-white/14 bg-black/48 text-white/80 backdrop-blur-xl transition hover:border-cyan-400/50 hover:text-cyan-200"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', discoverLoading && 'animate-spin')} />
+            </button>
+          </div>
+        </div>
+
+        {/* 桌面端右下角轻量缩放微调胶囊 */}
+        <div
+          onPointerDown={(e) => e.stopPropagation()}
+          className="hidden items-center gap-0.5 rounded-full border border-white/12 bg-black/50 px-1 py-0.5 backdrop-blur-xl sm:absolute sm:bottom-4 sm:right-4 sm:z-30 sm:flex"
+        >
+          <button
+            type="button"
+            aria-label="缩小画布"
+            onClick={() => applyZoomTarget(userZoomTargetRef.current - 0.16)}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="点击复位 100%"
+            onClick={recenterCanvas}
+            className="tabular-nums px-1.5 font-mono text-[10px] text-white/75 hover:text-cyan-200"
+          >
+            {zoomPct}%
+          </button>
+          <button
+            type="button"
+            aria-label="放大画布"
+            onClick={() => applyZoomTarget(userZoomTargetRef.current + 0.16)}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 hover:bg-white/10 hover:text-white"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-30"
@@ -738,7 +640,7 @@ export function ElysiumPage() {
           }}
         />
 
-        {wallSearching || (discoverLoading && slotTracks.length === 0) ? (
+        {discoverLoading && slotTracks.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-white/65">
             <Disc3 className="h-10 w-10 animate-spin text-cyan-300" />
             <p className="text-xs tracking-widest">正在编织无限立体唱片画布...</p>
@@ -746,22 +648,13 @@ export function ElysiumPage() {
         ) : slotTracks.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
             <Disc3 className="h-10 w-10 text-white/35" />
-            <p className="text-sm font-medium text-white/75">
-              {wallSearchTracks ? '已导入的音源中未搜索到匹配唱片' : '当前音乐源暂无可展示唱片'}
-            </p>
+            <p className="text-sm font-medium text-white/75">当前音乐源暂无可展示唱片</p>
             <Button
               size="sm"
-              onClick={() => {
-                if (wallSearchTracks) {
-                  setWallSearchTracks(null);
-                  setWallQuery('');
-                } else {
-                  setSourceModalOpen(true);
-                }
-              }}
+              onClick={() => setSourceModalOpen(true)}
               className="rounded-full bg-white text-xs font-semibold text-zinc-950"
             >
-              {wallSearchTracks ? '返回源画布' : '切换其他音乐源'}
+              切换其他音乐源
             </Button>
           </div>
         ) : (
@@ -852,7 +745,7 @@ export function ElysiumPage() {
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="pointer-events-none absolute left-1/2 top-3.5 z-30 -translate-x-1/2"
+              className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2"
             >
               <div className="glass-3d-dock flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] text-white/85">
                 <Move className="h-3.5 w-3.5 text-cyan-300" />
@@ -918,14 +811,12 @@ export function ElysiumPage() {
 
           <div className="grid max-h-[60vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
             {sourceOptions.map((opt) => {
-              const active = !wallSearchTracks && opt.id === discoverSourceId;
+              const active = opt.id === discoverSourceId;
               return (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => {
-                    setWallSearchTracks(null);
-                    setWallQuery('');
                     void selectDiscoverSource(opt.id);
                     setSourceModalOpen(false);
                   }}

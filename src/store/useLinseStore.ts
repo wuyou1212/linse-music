@@ -77,7 +77,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   elysiumFilter: 'ai_dark',
   elysiumBlurStyle: 'fluid',
   elysiumThemePreset: 'ai',
-  elysiumIntensity: 74,
+  elysiumIntensity: 82,
   fullTint: true,
   discoverSourceId: 'wy_chart',
   preferredQuality: '320k',
@@ -395,7 +395,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
   elysiumFilter: 'ai_dark',
   elysiumBlurStyle: 'fluid',
   elysiumThemePreset: 'ai',
-  elysiumIntensity: 74,
+  elysiumIntensity: 82,
   elysiumFullscreen: false,
   palette: DEFAULT_PALETTE,
 

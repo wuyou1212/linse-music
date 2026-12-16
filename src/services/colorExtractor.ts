@@ -58,18 +58,22 @@ export async function extractPaletteFromArtwork(
   artworkUrl?: string,
   seedKey?: string,
 ): Promise<PaletteColors> {
-  if (!artworkUrl) {
+  const pickCuratedFallback = (): PaletteColors => {
     const idx = seedKey
       ? Math.abs(Array.from(seedKey).reduce((acc, ch) => acc * 31 + ch.charCodeAt(0), 7)) %
         CURATED_FALLBACK_PALETTES.length
       : 0;
     return CURATED_FALLBACK_PALETTES[idx];
+  };
+
+  if (!artworkUrl) {
+    return pickCuratedFallback();
   }
 
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    const timer = window.setTimeout(() => resolve(DEFAULT_PALETTE), 3500);
+    const timer = window.setTimeout(() => resolve(pickCuratedFallback()), 3500);
 
     img.onload = () => {
       window.clearTimeout(timer);
@@ -79,7 +83,7 @@ export async function extractPaletteFromArtwork(
         canvas.height = 24;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(DEFAULT_PALETTE);
+          resolve(pickCuratedFallback());
           return;
         }
         ctx.drawImage(img, 0, 0, 24, 24);
@@ -97,7 +101,7 @@ export async function extractPaletteFromArtwork(
         }
 
         if (buckets.length < 3) {
-          resolve(DEFAULT_PALETTE);
+          resolve(pickCuratedFallback());
           return;
         }
 
@@ -114,13 +118,13 @@ export async function extractPaletteFromArtwork(
           tertiary: rgbToHex(c3[0], c3[1], c3[2]),
         });
       } catch {
-        resolve(DEFAULT_PALETTE);
+        resolve(pickCuratedFallback());
       }
     };
 
     img.onerror = () => {
       window.clearTimeout(timer);
-      resolve(DEFAULT_PALETTE);
+      resolve(pickCuratedFallback());
     };
 
     img.src = buildProxiedArtworkUrl(artworkUrl, true);
