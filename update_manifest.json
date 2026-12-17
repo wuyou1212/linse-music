@@ -1,17 +1,17 @@
 {
   "repo": "wuyou1212/linse-music",
-  "updatedAt": "2026-12-16T12:35:00Z",
-  "version": "2.6.0",
-  "versionCode": 8,
-  "name": "Linse v2.6.0",
-  "changelog": "Linse v2.6.0\n\n1. 移除「乐土」页面顶部厚重刘海控制栏，3D 无限画布真正铺满全屏，仅保留顶部浮空换源胶囊\n2. 根治安卓手机 GPU 半精度（fp16）着色器精度塌陷导致「流体波浪」变灰的问题，手机端现可完整呈现流动丝绸光影波浪\n3. 全屏舞台右上新增显眼「流体波浪」视觉模式直达按钮与 6 宫格模式选择器，一键切换流体波浪 / 海雾 HUD / 镜台 / 群唱\n4. 新增软件启动自动检查更新弹窗，后续发版打开软件即刻提示一键国内加速更新",
-  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.6.0/Linse-v2.6.0.apk",
-  "size": 9615189,
+  "updatedAt": "2026-12-17T06:00:00Z",
+  "version": "2.7.0",
+  "versionCode": 9,
+  "name": "Linse v2.7.0",
+  "changelog": "修复登录侵权问题，一些优化和修复",
+  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.7.0/Linse-v2.7.0.apk",
+  "size": 9618741,
   "android": {
-    "versionName": "2.6.0",
-    "versionCode": 8,
-    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.6.0/Linse-v2.6.0.apk",
-    "sizeBytes": 9615189,
-    "notes": "Linse v2.6.0\n\n1. 移除「乐土」页面顶部厚重刘海控制栏，3D 无限画布真正铺满全屏，仅保留顶部浮空换源胶囊\n2. 根治安卓手机 GPU 半精度（fp16）着色器精度塌陷导致「流体波浪」变灰的问题，手机端现可完整呈现流动丝绸光影波浪\n3. 全屏舞台右上新增显眼「流体波浪」视觉模式直达按钮与 6 宫格模式选择器，一键切换流体波浪 / 海雾 HUD / 镜台 / 群唱\n4. 新增软件启动自动检查更新弹窗，后续发版打开软件即刻提示一键国内加速更新"
+    "versionName": "2.7.0",
+    "versionCode": 9,
+    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.7.0/Linse-v2.7.0.apk",
+    "sizeBytes": 9618741,
+    "notes": "修复登录侵权问题，一些优化和修复"
   }
 }

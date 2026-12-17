@@ -212,8 +212,14 @@ export function NowPlayingStageOverlay() {
             smartBeat={settings.smartBeat}
           />
 
-          {/* 顶栏：收起返回画廊 + 当前解析通道/音质徽章 */}
-          <header className="relative z-30 flex items-center justify-between gap-2 px-4 pt-3.5 sm:px-6 sm:pt-5">
+          {/* 顶栏：收起返回画廊 + 当前解析通道/音质徽章 + 视觉模式直达胶囊 */}
+          <header
+            className="relative z-30 flex items-center justify-between gap-2 px-4 sm:px-6"
+            style={{
+              paddingTop:
+                'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 10px)',
+            }}
+          >
             <div className="flex min-w-0 items-center gap-2">
               <button
                 type="button"
@@ -233,7 +239,7 @@ export function NowPlayingStageOverlay() {
                 className="flex min-w-0 items-center gap-1.5 rounded-full border border-white/12 bg-black/30 px-3 py-1.5 text-[11px] text-white/80 backdrop-blur-xl transition hover:border-sky-300/45 hover:text-white"
               >
                 <Waves className="h-3.5 w-3.5 shrink-0 text-sky-300" />
-                <span className="max-w-[180px] truncate sm:max-w-[260px]">
+                <span className="max-w-[130px] truncate sm:max-w-[260px]">
                   {isResolvingStream
                     ? '正在解析音轨...'
                     : streamInfo
@@ -394,19 +400,37 @@ export function NowPlayingStageOverlay() {
             </button>
           </footer>
 
-          {/* 右下角防闪烁高密曜石控制卡（独立 GPU 合成层，彻底根治 WebView 透底与文字闪烁！） */}
+          {/* 点击卡片外任意空白区域立即关闭控制弹窗 */}
+          <AnimatePresence>
+            {panelOpen && (
+              <motion.div
+                key="stage-panel-backdrop"
+                aria-label="点击空白处关闭控制弹窗"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.16 }}
+                onClick={() => setPanelOpen(false)}
+                className="fixed inset-0 z-40 bg-black/18"
+              />
+            )}
+          </AnimatePresence>
+
+          {/* 右下角防闪烁高密曜石控制卡（定高内容区：切页签按钮位置绝对不动，点击空白即关） */}
           <AnimatePresence>
             {panelOpen && (
               <motion.aside
+                key="stage-panel-card"
                 initial={{ opacity: 0, y: 16 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 14 }}
                 transition={{ duration: 0.18, ease: 'easeOut' }}
+                onClick={(e) => e.stopPropagation()}
                 style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
-                className="absolute bottom-20 right-4 z-50 w-[256px] sm:bottom-20 sm:right-6 sm:w-[268px]"
+                className="absolute bottom-20 right-4 z-50 w-[264px] sm:bottom-20 sm:right-6 sm:w-[276px]"
               >
                 <div className="relative overflow-hidden rounded-[26px] border border-white/16 bg-[#0d1019]/[0.96] p-3.5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.78)]">
-                  <div className="relative aspect-square w-full overflow-hidden rounded-[18px] border border-white/12 bg-zinc-950 shadow-lg">
+                  <div className="relative aspect-[16/11] w-full overflow-hidden rounded-[18px] border border-white/12 bg-zinc-950 shadow-lg">
                     <TrackArtwork
                       src={currentTrack.artworkUrl}
                       alt={currentTrack.title}
@@ -449,8 +473,10 @@ export function NowPlayingStageOverlay() {
                     })}
                   </div>
 
+                  {/* 固定高度内容槽：四个页签高度严格一致，切换绝不跳动位移 */}
+                  <div className="no-scrollbar mt-3 h-[268px] overflow-y-auto">
                   {panelTab === 'visual' && (
-                    <div className="mt-3 space-y-2.5">
+                    <div className="space-y-2.5">
                       <div className="grid grid-cols-3 gap-1.5">
                         <button
                           type="button"
@@ -579,7 +605,7 @@ export function NowPlayingStageOverlay() {
                   )}
 
                   {panelTab === 'audio' && (
-                    <div className="mt-3 space-y-2.5 text-[11px]">
+                    <div className="space-y-2.5 text-[11px]">
                       <div className="rounded-xl bg-white/[0.04] p-2.5 space-y-2">
                         <div className="flex items-center justify-between">
                           <span className="text-white/75">声场增益</span>
@@ -656,7 +682,7 @@ export function NowPlayingStageOverlay() {
                   )}
 
                   {panelTab === 'playback' && (
-                    <div className="mt-3 space-y-2.5 text-[11px]">
+                    <div className="space-y-2.5 text-[11px]">
                       <div className="flex items-center justify-center gap-4 rounded-xl bg-white/[0.04] py-2">
                         <button
                           type="button"
@@ -731,7 +757,7 @@ export function NowPlayingStageOverlay() {
                   )}
 
                   {panelTab === 'queue' && (
-                    <ScrollArea className="mt-3 h-40 pr-1">
+                    <ScrollArea className="h-[260px] pr-1">
                       <div className="space-y-1">
                         {queue.length === 0 ? (
                           <p className="py-10 text-center text-[11px] text-white/45">队列为空</p>
@@ -758,10 +784,11 @@ export function NowPlayingStageOverlay() {
                       </div>
                     </ScrollArea>
                   )}
+                  </div>
 
-                  <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5 text-[10px] text-white/50">
-                    <span>{ELYSIUM_FILTERS[filterIndex]?.label || 'AI Dark'}</span>
-                    <span>上/下滑可切歌 · Linse</span>
+                  <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2 text-[10px] text-white/50">
+                    <span>{ELYSIUM_FILTERS[filterIndex]?.label || 'AI 随封面'}</span>
+                    <span>点击空白处收起</span>
                   </div>
                 </div>
               </motion.aside>

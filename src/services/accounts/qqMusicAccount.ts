@@ -19,16 +19,29 @@ function formatInterval(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** 解析 QQ Cookie 中的 uin 与 key */
+/** 计算 QQ 音乐登录态 g_tk 校验值（缺失或固定 5381 会导致已登录私密歌单返回 1000/4000） */
+function computeQQGtk(cookie: string): number {
+  const m =
+    cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey|skey)=([^;]+)/i);
+  const str = m ? m[1].trim() : '';
+  let hash = 5381;
+  for (let i = 0; i < str.length; i += 1) {
+    hash += (hash << 5) + str.charCodeAt(i);
+  }
+  return hash & 0x7fffffff;
+}
+
+/** 解析 QQ Cookie 中的 uin 与 key（兼容 QQ 登录与微信绑定登录） */
 export function parseQQCookie(raw: string): { cookie: string; uin: string; key: string } {
   const cookie = raw.trim().replace(/^cookie:\s*/i, '');
   const uinMatch =
     cookie.match(/(?:^|;\s*)(?:uin|o_cookie|p_uin|wxuin)=o?0*(\d{5,15})/i) ||
+    cookie.match(/(?:^|;\s*)euin=([^;]+)/i) ||
     cookie.match(/\b(\d{5,12})\b/);
-  const keyMatch = cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key)=([^;]+)/i);
+  const keyMatch = cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey)=([^;]+)/i);
   return {
     cookie,
-    uin: uinMatch ? uinMatch[1] : '',
+    uin: uinMatch ? uinMatch[1].trim() : '',
     key: keyMatch ? keyMatch[1].trim() : '',
   };
 }
@@ -132,17 +145,22 @@ export async function connectQQMusicAccount(params: {
 
   const headers: Record<string, string> = { ...QQ_BASE_HEADERS };
   if (cookie) headers.Cookie = cookie;
+  const gtk = cookie ? computeQQGtk(cookie) : 5381;
+  const loginUinParam = cookie && /^\d+$/.test(uin) ? uin : '0';
 
   let nickname = '';
-  let avatarUrl = `https://q1.qlogo.cn/g?b=qq&nk=${encodeURIComponent(uin)}&s=640`;
+  let avatarUrl = /^\d+$/.test(uin)
+    ? `https://q1.qlogo.cn/g?b=qq&nk=${encodeURIComponent(uin)}&s=640`
+    : '';
   const playlists: CloudPlaylistSummary[] = [];
   const seenIds = new Set<string>();
+  let privacyBlocked = false;
 
-  // 通道 1（带 Cookie 时优先拉取含「我喜欢」的完整主页）
+  // 通道 1（带 Cookie 时优先拉取含「我喜欢」与全部自建歌单的完整主页）
   if (cookie) {
     try {
       const hpResp = await httpRequest({
-        url: `https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?cid=205360838&ct=20&userid=${encodeURIComponent(uin)}&reqfrom=1&reqtype=0&format=json`,
+        url: `https://c.y.qq.com/rsc/fcgi-bin/fcg_get_profile_homepage.fcg?g_tk=${gtk}&loginUin=${encodeURIComponent(loginUinParam)}&hostUin=${encodeURIComponent(uin)}&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0&cid=205360838&ct=20&userid=${encodeURIComponent(uin)}&reqfrom=1&reqtype=0`,
         headers,
         timeout: 9000,
       });
@@ -189,19 +207,55 @@ export async function connectQQMusicAccount(params: {
         }
       }
     } catch {
-      // 继续走免密通道 2
+      // 继续走通道 2
+    }
+
+    // 通道 1B：带 Cookie 时额外同步用户收藏的外部歌单
+    try {
+      const favResp = await httpRequest({
+        url: `https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg?g_tk=${gtk}&loginUin=${encodeURIComponent(loginUinParam)}&hostUin=${encodeURIComponent(uin)}&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0&ct=20&cid=205360956&userid=${encodeURIComponent(uin)}&reqtype=3&sin=0&ein=50`,
+        headers,
+        timeout: 8000,
+      });
+      const favJson = JSON.parse(favResp.body) as {
+        data?: {
+          cdlist?: Array<{
+            dissid?: number | string;
+            dissname?: string;
+            logo?: string;
+            songnum?: number;
+            nickname?: string;
+          }>;
+        };
+      };
+      for (const item of favJson?.data?.cdlist || []) {
+        const id = item.dissid ? String(item.dissid) : '';
+        if (!id || id === '0' || seenIds.has(id)) continue;
+        seenIds.add(id);
+        playlists.push({
+          id,
+          provider: 'qq',
+          name: item.dissname || '收藏歌单',
+          coverUrl: item.logo?.replace(/^http:\/\//i, 'https://'),
+          trackCount: Number(item.songnum || 0),
+          creator: item.nickname || nickname || `QQ ${uin}`,
+        });
+      }
+    } catch {
+      // ignore
     }
   }
 
-  // 通道 2（实测免 Cookie 稳定可用！如 QQ 3024966858 直接返回 hostname 与全部公开自建歌单）
+  // 通道 2：拉取用户全部自建歌单（公开账号免 Cookie 可读；隐私账号带 Cookie + g_tk 可读）
   try {
     const createdResp = await httpRequest({
-      url: `https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?hostuin=${encodeURIComponent(uin)}&sin=0&size=50&r=1&g_tk=5381&format=json&inCharset=utf8&outCharset=utf-8`,
+      url: `https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss?hostuin=${encodeURIComponent(uin)}&loginUin=${encodeURIComponent(loginUinParam)}&sin=0&size=50&r=1&g_tk=${gtk}&format=json&inCharset=utf8&outCharset=utf-8&platform=yqq.json&needNewCode=0`,
       headers,
       timeout: 10000,
     });
     const createdJson = JSON.parse(createdResp.body) as {
       code?: number;
+      message?: string;
       data?: {
         hostname?: string;
         disslist?: Array<{
@@ -213,6 +267,10 @@ export async function connectQQMusicAccount(params: {
         }>;
       };
     };
+
+    if (createdJson?.code === 4000 || /privacy/i.test(createdJson?.message || '')) {
+      privacyBlocked = true;
+    }
 
     if (createdJson?.data?.hostname && !nickname) {
       nickname = createdJson.data.hostname;
@@ -238,7 +296,17 @@ export async function connectQQMusicAccount(params: {
   }
 
   if (!nickname && playlists.length === 0) {
-    throw new Error('未能读取到该 QQ 音乐公开歌单，请点击「网页登录」进行官方一键授权');
+    if (privacyBlocked && !cookie) {
+      throw new Error(
+        `QQ ${uin} 已开启 QQ 音乐隐私保护，无法免密读取歌单，请直接点击「网页登录」（电脑版官网）完成授权`,
+      );
+    }
+    if (cookie && hasKey) {
+      // 已通过网页登录拿到有效鉴权 Cookie，即使该号暂未自建公开歌单也允许接入
+      nickname = `QQ 音乐 ${uin}`;
+    } else {
+      throw new Error('未能读取到该 QQ 音乐公开歌单，请点击「网页登录」（电脑版官网）完成授权');
+    }
   }
 
   return {

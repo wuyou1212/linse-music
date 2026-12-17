@@ -28,6 +28,8 @@
   --linse-accent-1: #22d3ee;
   --linse-accent-2: #818cf8;
   --linse-accent-3: #f472b6;
+  --linse-safe-top: env(safe-area-inset-top, 0px);
+  --linse-safe-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 @theme inline {
@@ -246,10 +248,10 @@
 }
 
 .safe-top {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px));
 }
 .safe-bottom {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--linse-safe-bottom, 0px));
 }
 
 @keyframes vinylSpin {

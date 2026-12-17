@@ -26,16 +26,16 @@ import { useLinseStore } from '@/store/useLinseStore';
 import type { MusicTrack } from '@/types/music';
 import { cn } from '@/lib/utils';
 
-/** 无限画布周期拓扑配置（7×6 = 42 个无缝环绕立体唱片位，即使双指缩至 0.5x 全景也依然铺满全屏） */
-const COLS = 7;
-const ROWS = 6;
-const CELL_W = 216;
-const CELL_H = 216;
+/** 无限画布周期拓扑配置（8×8 = 64 个无缝环绕立体唱片位，缩至 50% 全景也铺满全屏零留白，且间距充裕互不重叠） */
+const COLS = 8;
+const ROWS = 8;
+const CELL_W = 232;
+const CELL_H = 232;
 const PERIOD_X = COLS * CELL_W;
 const PERIOD_Y = ROWS * CELL_H;
 const TOTAL_SLOTS = COLS * ROWS;
-const MIN_ZOOM = 0.48;
-const MAX_ZOOM = 1.65;
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 1.55;
 
 interface CanvasSlot {
   slotIndex: number;
@@ -56,23 +56,23 @@ function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 }
 
-/** 预生成错落有机尺寸与深度的 42 个周期画布坐标槽 */
+/** 预生成错落有机尺寸与深度的 64 个周期画布坐标槽（留足呼吸间隙，绝不挤压互挡） */
 const CANVAS_SLOTS: CanvasSlot[] = (() => {
   const shapes: Array<[number, number, number]> = [
-    [194, 194, 1.14],
-    [160, 198, 0.94],
-    [200, 152, 1.06],
-    [164, 164, 0.9],
-    [182, 182, 1.08],
-    [156, 188, 0.98],
+    [176, 176, 1.08],
+    [156, 184, 0.96],
+    [184, 152, 1.04],
+    [164, 164, 0.94],
+    [172, 172, 1.05],
+    [154, 178, 0.98],
   ];
   const slots: CanvasSlot[] = [];
   for (let r = 0; r < ROWS; r += 1) {
     for (let c = 0; c < COLS; c += 1) {
       const idx = r * COLS + c;
       const [w, h, depth] = shapes[(idx * 5 + r * 2) % shapes.length];
-      const staggerX = (r % 2 === 1 ? CELL_W * 0.48 : 0) + (((idx * 37) % 24) - 12);
-      const staggerY = (c % 2 === 1 ? 24 : -14) + (((idx * 29) % 22) - 11);
+      const staggerX = (r % 2 === 1 ? CELL_W * 0.46 : 0) + (((idx * 37) % 16) - 8);
+      const staggerY = (c % 2 === 1 ? 16 : -10) + (((idx * 29) % 16) - 8);
       slots.push({
         slotIndex: idx,
         baseX: c * CELL_W + staggerX,
@@ -162,6 +162,13 @@ export function ElysiumPage() {
     wakeCanvasRef.current();
   }, [hoveredSlot]);
 
+  // 首次手势引导浮标 3.2 秒后自动淡出，不长期遮挡唱片
+  useEffect(() => {
+    if (hasInteracted) return;
+    const t = window.setTimeout(() => setHasInteracted(true), 3200);
+    return () => window.clearTimeout(t);
+  }, [hasInteracted]);
+
   const sourceOptions = useMemo(
     () =>
       buildDiscoverSourceOptions({
@@ -183,6 +190,11 @@ export function ElysiumPage() {
 
   const activeSpotSlot = hoveredSlot !== null ? hoveredSlot : centeredSlot;
   const spotlightTrack = slotTracks[activeSpotSlot] || displayTracks[0] || null;
+
+  // 切换音乐源后立即唤醒画布重排，杜绝新节点堆叠在左上角 (0,0) 的空白异常
+  useEffect(() => {
+    wakeCanvasRef.current();
+  }, [discoverSourceId, displayTracks]);
 
   const applyZoomTarget = useCallback((nextZoom: number) => {
     const clamped = clampZoom(nextZoom);
@@ -295,13 +307,14 @@ export function ElysiumPage() {
 
         const isHover = hoveredSlotRef.current === i;
         const normDist = Math.min(1, dist / maxRadius);
-        const focusFactor = Math.pow(1 - normDist, 1.5);
+        const focusFactor = Math.pow(1 - normDist, 1.45);
 
         const baseScale = isHover
-          ? 1.13
-          : 0.84 + focusFactor * 0.25 * Math.min(1.06, slot.depth);
+          ? 1.08
+          : 0.84 + focusFactor * 0.16 * Math.min(1.04, slot.depth);
         const finalScale = baseScale * userZ;
-        const opacity = isHover ? 1 : 0.36 + focusFactor * 0.64;
+        const minEdgeOpacity = userZ < 0.78 ? 0.64 : 0.44;
+        const opacity = isHover ? 1 : minEdgeOpacity + focusFactor * (1 - minEdgeOpacity);
         const zIdx = isHover ? 40 : Math.round(5 + focusFactor * 24);
 
         const screenX = halfW + px - slot.width * 0.5;
@@ -538,10 +551,14 @@ export function ElysiumPage() {
           isDraggingUI ? 'cursor-grabbing' : 'cursor-grab',
         )}
       >
-        {/* 顶部无背景浮空切换源微胶囊（去除顶部刘海黑框，唱片可直达屏幕最顶端） */}
+        {/* 顶部无背景浮空切换源微胶囊（自动避开手机状态栏安全区，唱片无缝铺满全屏） */}
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="safe-top pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 px-3 pt-2 sm:px-4 sm:pt-3"
+          style={{
+            paddingTop:
+              'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 8px)',
+          }}
+          className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center gap-1.5 px-3 sm:px-4"
         >
           <div className="no-scrollbar pointer-events-auto flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5">
             {sourceOptions.map((opt) => {
@@ -671,7 +688,7 @@ export function ElysiumPage() {
 
               return (
                 <div
-                  key={`${slot.slotIndex}_${track.id}`}
+                  key={slot.slotIndex}
                   ref={(el) => {
                     tileElsRef.current[i] = el;
                   }}
@@ -738,14 +755,17 @@ export function ElysiumPage() {
           </div>
         )}
 
-        {/* 首次进入动态手势指引浮标 */}
+        {/* 首次进入动态手势指引浮标（3.2 秒自动淡出，精准避开顶部状态栏与换源胶囊） */}
         <AnimatePresence>
           {!hasInteracted && slotTracks.length > 0 && (
             <motion.div
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              className="pointer-events-none absolute left-1/2 top-16 z-30 -translate-x-1/2"
+              style={{
+                top: 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 52px)',
+              }}
+              className="pointer-events-none absolute left-1/2 z-30 -translate-x-1/2"
             >
               <div className="glass-3d-dock flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] text-white/85">
                 <Move className="h-3.5 w-3.5 text-cyan-300" />

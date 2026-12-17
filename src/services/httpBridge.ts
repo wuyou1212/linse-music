@@ -55,6 +55,7 @@ export interface LinseNativePluginInterface {
     provider: 'qq' | 'netease';
     url: string;
     title: string;
+    clearExisting?: boolean;
   }): Promise<{ cookie: string; cancelled?: boolean }>;
   pickLocalFolder(): Promise<{
     cancelled?: boolean;

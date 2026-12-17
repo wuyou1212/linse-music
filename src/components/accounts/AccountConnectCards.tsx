@@ -85,8 +85,12 @@ function SingleAccountCard({
     try {
       await onConnect(loginTab === 'cookie' ? 'cookie' : 'uid', inputVal.trim());
       setInputVal('');
-    } catch {
-      // toast 已反馈错误
+    } catch (err) {
+      // 若该 QQ 号开启了隐私保护无法免密拉取，自动切到「网页登录」方便用户一键电脑版登录
+      const msg = err instanceof Error ? err.message : '';
+      if (!isNetease && loginTab === 'uid' && /隐私保护|网页登录/.test(msg)) {
+        setLoginTab('web');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -136,7 +140,7 @@ function SingleAccountCard({
     }
   };
 
-  /** 启动内置官方网页登录（Android 原生 WebView 自动捕获登录态 Cookie；桌面端引导打开官方登录页） */
+  /** 启动内置官方电脑版网页登录（Android 原生 WebView 强制锁定 PC 桌面官网并自动捕获登录态 Cookie） */
   const handleWebLogin = async () => {
     const loginUrl = isNetease ? 'https://music.163.com/' : 'https://y.qq.com/';
     if (isNativeApp()) {
@@ -145,7 +149,8 @@ function SingleAccountCard({
         const res = await LinseNative.openWebLogin({
           provider,
           url: loginUrl,
-          title: `${brandName}官方网页登录`,
+          title: `${brandName}电脑版网页登录`,
+          clearExisting: !account?.connected,
         });
         if (res.cancelled) {
           toast.info('已取消网页登录');
@@ -322,10 +327,10 @@ function SingleAccountCard({
                 <div className="space-y-2.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
                   <p className="text-xs leading-relaxed text-white/65">
                     {isNativeApp()
-                      ? `在应用内直接打开${brandName}官方登录页，登录后自动捕获授权 Cookie，解锁「我喜欢」、私密歌单与官方高品直连。`
+                      ? `已强制锁定${brandName}电脑版官网（不会跳转手机页，支持双指放大点击登录）；登录任意账号自动捕获 Cookie，解锁「我喜欢」与全部私密歌单。`
                       : isNetease
                         ? '支持使用手机「网易云音乐」App 直接扫码完成官方授权，免复制 Cookie。'
-                        : '手机 APK 端点击即可在软件内弹出 QQ 音乐官方网页登录窗口自动捕 Cookie；电脑端可直达官网或切回「QQ 号直连」1 秒同步歌单。'}
+                        : '手机 APK 端点击即可在软件内弹出 QQ 音乐电脑版官方登录页自动捕 Cookie；支持登录任意 QQ/微信账号同步私密歌单。'}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
@@ -390,7 +395,9 @@ function SingleAccountCard({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10px] text-white/45">
                       {loginTab === 'uid'
-                        ? '免密秒同步你的自建歌单与曲目'
+                        ? isNetease
+                          ? '免密同步公开自建歌单与曲目'
+                          : '仅公开主页可免密直连；私密号请用「网页登录」'
                         : '凭据仅保存在本机设备'}
                     </span>
                     <Button

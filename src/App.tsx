@@ -313,7 +313,13 @@ function LinseShell() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {/* 移动端紧凑 3D 玻璃顶栏（仅首页「发现」保留；乐土/曲库/设置页全部隐藏，视觉更干净通透） */}
           {activeTab === 'discover' && (
-            <header className="safe-top flex items-center justify-between px-4 pb-2 pt-3 lg:hidden">
+            <header
+              style={{
+                paddingTop:
+                  'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 10px)',
+              }}
+              className="flex items-center justify-between px-4 pb-2 lg:hidden"
+            >
               <div className="flex items-center gap-2.5">
                 <img
                   src="/icon.png"
@@ -360,9 +366,17 @@ function LinseShell() {
                 ? 'overflow-hidden p-0'
                 : cn(
                     'linse-scroll overflow-y-auto px-4 sm:px-6 lg:px-4 lg:pt-2',
-                    activeTab === 'discover' ? 'pt-2' : 'safe-top pt-4 lg:pt-2',
+                    activeTab === 'discover' ? 'pt-2' : 'lg:pt-2',
                   ),
             )}
+            style={
+              !inElysium && activeTab !== 'discover'
+                ? {
+                    paddingTop:
+                      'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 14px)',
+                  }
+                : undefined
+            }
           >
             <AnimatePresence mode="wait">
               <motion.div
@@ -382,7 +396,13 @@ function LinseShell() {
           </main>
 
           {/* 底部悬浮播放控制坞 + 移动端 4 栏 3D 胶囊导航 */}
-          <div className="safe-bottom shrink-0 space-y-2 px-3 pb-3 pt-1.5 sm:px-4 lg:px-0 lg:pb-0">
+          <div
+            style={{
+              paddingBottom:
+                'calc(max(env(safe-area-inset-bottom, 0px), var(--linse-safe-bottom, 0px)) + 10px)',
+            }}
+            className="shrink-0 space-y-2 px-3 pt-1.5 sm:px-4 lg:px-0 lg:pb-0"
+          >
             <FoliaPlayerBar />
 
             <nav
@@ -430,13 +450,14 @@ function LinseShell() {
       {/* 启动自动检查更新弹窗 */}
       <StartupUpdatePrompt />
 
-      {/* 玻璃质感全局消息提醒 */}
+      {/* 玻璃质感全局消息提醒（自动避开手机状态栏安全区） */}
       <Toaster
         theme="dark"
         position="top-center"
         toastOptions={{
           style: {
-            background: 'rgba(15, 17, 26, 0.88)',
+            marginTop: 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
+            background: 'rgba(15, 17, 26, 0.9)',
             backdropFilter: 'blur(24px)',
             border: '1px solid rgba(255,255,255,0.16)',
             color: '#fafafa',

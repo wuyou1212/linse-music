@@ -696,23 +696,67 @@ public class LinseNativePlugin extends Plugin {
         return item;
     }
 
+    private static final String DESKTOP_CHROME_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static final String DESKTOP_ENV_SPOOF_JS =
+        "(function(){try{"
+        + "Object.defineProperty(navigator,'platform',{get:function(){return 'Win32';},configurable:true});"
+        + "Object.defineProperty(navigator,'maxTouchPoints',{get:function(){return 0;},configurable:true});"
+        + "if(navigator.userAgentData){Object.defineProperty(navigator,'userAgentData',{get:function(){return {mobile:false,platform:'Windows',brands:[{brand:'Google Chrome',version:'131'}]};},configurable:true});}"
+        + "}catch(e){}})();";
+
+    private static boolean isMobileMusicUrl(String provider, String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase();
+        if ("netease".equalsIgnoreCase(provider)) {
+            return lower.contains("://m.music.163.com")
+                || lower.contains("://y.music.163.com/m/");
+        }
+        return lower.contains("://i.y.qq.com/n2/m")
+            || lower.contains("://y.qq.com/m/")
+            || lower.contains("://m.y.qq.com");
+    }
+
+    private static void clearProviderSessionCookies(String provider) {
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            String[] domains = "netease".equalsIgnoreCase(provider)
+                ? new String[]{"https://music.163.com", "https://m.music.163.com", "https://interface.music.163.com"}
+                : new String[]{"https://y.qq.com", "https://i.y.qq.com", "https://c.y.qq.com", "https://u.y.qq.com", "https://qq.com", "https://xui.ptlogin2.qq.com"};
+            for (String d : domains) {
+                String raw = cm.getCookie(d);
+                if (raw == null || raw.isEmpty()) continue;
+                for (String part : raw.split(";")) {
+                    int idx = part.indexOf('=');
+                    if (idx <= 0) continue;
+                    String k = part.substring(0, idx).trim();
+                    if (!k.isEmpty()) {
+                        cm.setCookie(d, k + "=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+                    }
+                }
+            }
+            cm.flush();
+        } catch (Throwable ignored) {}
+    }
+
     /**
-     * 内置全屏官方网页登录窗口：
-     * 直接加载 QQ 音乐（y.qq.com）或网易云音乐（music.163.com）官网登录页，
-     * 自动监听 CookieManager 并在检测到登录态（qm_keyst/qqmusic_key 或 MUSIC_U）时自动回传，
-     * 也支持用户在登录完毕后随时点击右上角「完成授权」提取当前 Cookie。
+     * 内置全屏官方网页登录窗口（强制永久保持电脑版网页，绝不跳回手机版页面）：
+     * 直接加载 QQ 音乐（y.qq.com）或网易云音乐（music.163.com）电脑版官网登录页，
+     * 自动监听 CookieManager 并在检测到登录态时自动回传，也支持「清缓存重登」切换任意账号。
      */
     @SuppressLint("SetJavaScriptEnabled")
     @PluginMethod
     public void openWebLogin(PluginCall call) {
         final String provider = call.getString("provider", "qq");
-        final String targetUrl = call.getString(
-            "url",
-            "netease".equalsIgnoreCase(provider) ? "https://music.163.com/" : "https://y.qq.com/"
-        );
+        final boolean clearExisting = Boolean.TRUE.equals(call.getBoolean("clearExisting", false));
+        final String desktopHomeUrl = "netease".equalsIgnoreCase(provider)
+            ? "https://music.163.com/"
+            : "https://y.qq.com/";
+        final String targetUrl = call.getString("url", desktopHomeUrl);
         final String title = call.getString(
             "title",
-            "netease".equalsIgnoreCase(provider) ? "网易云音乐官方网页登录" : "QQ 音乐官方网页登录"
+            "netease".equalsIgnoreCase(provider) ? "网易云电脑版网页登录" : "QQ 音乐电脑版网页登录"
         );
 
         final Activity activity = getActivity();
@@ -810,11 +854,22 @@ public class LinseNativePlugin extends Plugin {
             );
             titleView.setLayoutParams(titleParams);
 
+            TextView resetBtn = new TextView(activity);
+            resetBtn.setText("切换账号");
+            resetBtn.setTextColor(Color.parseColor("#FBBF24"));
+            resetBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            resetBtn.setPadding(dp8, dp8, dp8, dp8);
+            resetBtn.setOnClickListener(v -> {
+                clearProviderSessionCookies(provider);
+                webView.clearCache(true);
+                webView.loadUrl(desktopHomeUrl);
+            });
+
             TextView doneBtn = new TextView(activity);
             doneBtn.setText("完成授权");
             doneBtn.setTextColor(Color.parseColor("#38BDF8"));
             doneBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            doneBtn.setPadding(dp12, dp8, dp8, dp8);
+            doneBtn.setPadding(dp8, dp8, dp8, dp8);
             doneBtn.setOnClickListener(v -> {
                 String collected = collectProviderCookies(provider);
                 finishLogin.accept(collected, false);
@@ -822,19 +877,23 @@ public class LinseNativePlugin extends Plugin {
 
             toolbar.addView(cancelBtn);
             toolbar.addView(titleView);
+            toolbar.addView(resetBtn);
             toolbar.addView(doneBtn);
 
             TextView hintBar = new TextView(activity);
-            hintBar.setText("请在官方页面完成登录，成功后将自动回传并同步歌单（也可随时点右上角「完成授权」）");
+            hintBar.setText("已锁定电脑版官网（可双指放大点右上角登录）；登录后自动回传，也可点「切换账号」清空旧缓存");
             hintBar.setTextColor(Color.parseColor("#94A3B8"));
             hintBar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
             hintBar.setBackgroundColor(Color.parseColor("#0D1017"));
             hintBar.setPadding(dp14, dp8, dp14, dp8);
 
-            // WebView 参数配置：允许第三方 Cookie、DOM 存储、弹窗跳转到同一视图
+            // WebView 参数配置：强制桌面 Windows Chrome UA + 桌面视口缩放 + 允许第三方 Cookie
             CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
             cm.setAcceptThirdPartyCookies(webView, true);
+            if (clearExisting) {
+                clearProviderSessionCookies(provider);
+            }
 
             WebSettings settings = webView.getSettings();
             settings.setJavaScriptEnabled(true);
@@ -844,10 +903,13 @@ public class LinseNativePlugin extends Plugin {
             settings.setSupportMultipleWindows(false);
             settings.setUseWideViewPort(true);
             settings.setLoadWithOverviewMode(true);
+            settings.setSupportZoom(true);
+            settings.setBuiltInZoomControls(true);
+            settings.setDisplayZoomControls(false);
+            settings.setTextZoom(100);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-            settings.setUserAgentString(
-                "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            );
+            settings.setUserAgentString(DESKTOP_CHROME_UA);
+            webView.setInitialScale(1);
 
             webView.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -859,8 +921,14 @@ public class LinseNativePlugin extends Plugin {
                 @Override
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                     Uri uri = request.getUrl();
-                    String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+                    String urlStr = uri != null ? uri.toString() : "";
+                    String scheme = uri != null && uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
                     if ("http".equals(scheme) || "https".equals(scheme)) {
+                        // 强力拦截任何手机版跳转（如 i.y.qq.com/n2/m、m.music.163.com），强制停留在电脑版官网
+                        if (isMobileMusicUrl(provider, urlStr)) {
+                            view.loadUrl(desktopHomeUrl);
+                            return true;
+                        }
                         return false;
                     }
                     // 允许 QQ / 微信 / 网易云一键跳转拉起客户端授权，未安装时静默忽略避免报 ERR_UNKNOWN_URL_SCHEME
@@ -873,8 +941,20 @@ public class LinseNativePlugin extends Plugin {
                 }
 
                 @Override
+                public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                    super.onPageStarted(view, url, favicon);
+                    if (isMobileMusicUrl(provider, url)) {
+                        view.stopLoading();
+                        view.loadUrl(desktopHomeUrl);
+                        return;
+                    }
+                    view.evaluateJavascript(DESKTOP_ENV_SPOOF_JS, null);
+                }
+
+                @Override
                 public void onPageFinished(WebView view, String url) {
                     super.onPageFinished(view, url);
+                    view.evaluateJavascript(DESKTOP_ENV_SPOOF_JS, null);
                     String collected = collectProviderCookies(provider);
                     if (hasProviderAuthToken(provider, collected)) {
                         finishLogin.accept(collected, false);
@@ -928,7 +1008,8 @@ public class LinseNativePlugin extends Plugin {
                 "https://i.y.qq.com",
                 "https://c.y.qq.com",
                 "https://u.y.qq.com",
-                "https://qq.com"
+                "https://qq.com",
+                "https://xui.ptlogin2.qq.com"
             };
 
         Map<String, String> merged = new LinkedHashMap<>();
@@ -961,8 +1042,9 @@ public class LinseNativePlugin extends Plugin {
             return cookie.contains("MUSIC_U=") && !cookie.contains("MUSIC_U=;");
         }
         boolean hasKey = (cookie.contains("qm_keyst=") && !cookie.contains("qm_keyst=;"))
-            || (cookie.contains("qqmusic_key=") && !cookie.contains("qqmusic_key=;"));
-        boolean hasUin = cookie.contains("uin=") || cookie.contains("p_uin=") || cookie.contains("o_cookie=") || cookie.contains("wxuin=");
+            || (cookie.contains("qqmusic_key=") && !cookie.contains("qqmusic_key=;"))
+            || (cookie.contains("musickey=") && !cookie.contains("musickey=;"));
+        boolean hasUin = cookie.contains("uin=") || cookie.contains("p_uin=") || cookie.contains("o_cookie=") || cookie.contains("wxuin=") || cookie.contains("euin=");
         return hasKey && hasUin;
     }
 }
