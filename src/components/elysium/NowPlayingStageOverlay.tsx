@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
   ArrowUp,
   ChevronDown,
   Clock,
@@ -13,6 +15,8 @@ import {
   Pause,
   Play,
   Plus,
+  Repeat,
+  Repeat1,
   Shuffle,
   SkipBack,
   SkipForward,
@@ -23,6 +27,7 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { Slider } from '@/components/ui/slider';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -83,6 +88,7 @@ export function NowPlayingStageOverlay() {
   const durationSec = useLinseStore((s) => s.durationSec);
   const streamInfo = useLinseStore((s) => s.streamInfo);
   const shuffle = useLinseStore((s) => s.shuffle);
+  const repeatMode = useLinseStore((s) => s.repeatMode);
   const sleepTimerEndAt = useLinseStore((s) => s.sleepTimerEndAt);
   const favorites = useLinseStore((s) => s.favorites);
   const palette = useLinseStore((s) => s.palette);
@@ -102,6 +108,8 @@ export function NowPlayingStageOverlay() {
   const prevTrack = useLinseStore((s) => s.prevTrack);
   const seekTo = useLinseStore((s) => s.seekTo);
   const toggleShuffle = useLinseStore((s) => s.toggleShuffle);
+  const cycleRepeatMode = useLinseStore((s) => s.cycleRepeatMode);
+  const setQueueDrawerOpen = useLinseStore((s) => s.setQueueDrawerOpen);
   const toggleFavorite = useLinseStore((s) => s.toggleFavorite);
   const setElysiumMode = useLinseStore((s) => s.setElysiumMode);
   const setElysiumFilter = useLinseStore((s) => s.setElysiumFilter);
@@ -121,10 +129,25 @@ export function NowPlayingStageOverlay() {
   const [fxDialogOpen, setFxDialogOpen] = useState(false);
   const [scrubSec, setScrubSec] = useState<number | null>(null);
 
-  // 播放界面上下滑切歌交互状态（上滑下一首 / 下滑上一首）
+  // 播放界面全方位手势状态：
+  // - 上滑下一首 / 下滑上一首
+  // - 左滑/右滑「时空视觉切镜」（无缝轮换 6 大视觉演出模式！）
+  // - 双击舞台中央绽放「脉冲心动收藏」红心波纹
   const [swipeOffsetY, setSwipeOffsetY] = useState(0);
-  const swipeRef = useRef<{ active: boolean; startX: number; startY: number; pointerId: number }>({
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const [modeBanner, setModeBanner] = useState<string | null>(null);
+  const [heartBurst, setHeartBurst] = useState<{ id: number; x: number; y: number } | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const modeBannerTimerRef = useRef<number | null>(null);
+  const swipeRef = useRef<{
+    active: boolean;
+    axis: 'none' | 'x' | 'y';
+    startX: number;
+    startY: number;
+    pointerId: number;
+  }>({
     active: false,
+    axis: 'none',
     startX: 0,
     startY: 0,
     pointerId: -1,
@@ -134,8 +157,44 @@ export function NowPlayingStageOverlay() {
     setScrubSec(null);
   }, [currentTrack?.id]);
 
+  useEffect(() => {
+    return () => {
+      if (modeBannerTimerRef.current !== null) {
+        window.clearTimeout(modeBannerTimerRef.current);
+      }
+    };
+  }, []);
+
   const modeIndex = Math.max(0, ELYSIUM_MODES.findIndex((m) => m.id === elysiumMode));
   const filterIndex = Math.max(0, ELYSIUM_FILTERS.findIndex((f) => f.id === elysiumFilter));
+
+  const switchVisualModeByDelta = (delta: number) => {
+    const next = ELYSIUM_MODES[(modeIndex + delta + ELYSIUM_MODES.length) % ELYSIUM_MODES.length];
+    setElysiumMode(next.id);
+    if (next.id === 'fluid_wave') setElysiumBlurStyle('fluid');
+    setModeBanner(next.label);
+    if (modeBannerTimerRef.current !== null) {
+      window.clearTimeout(modeBannerTimerRef.current);
+    }
+    modeBannerTimerRef.current = window.setTimeout(() => setModeBanner(null), 1350);
+  };
+
+  /** 循环切换播放顺序：列表循环 → 单曲循环 → 随机播放 */
+  const handleCyclePlayOrder = () => {
+    if (shuffle) {
+      toggleShuffle();
+      if (repeatMode !== 'all') cycleRepeatMode();
+      return;
+    }
+    if (repeatMode === 'all') {
+      cycleRepeatMode(); // -> one
+    } else if (repeatMode === 'one') {
+      cycleRepeatMode(); // -> off
+      toggleShuffle();   // -> shuffle on
+    } else {
+      cycleRepeatMode(); // -> all
+    }
+  };
 
   // 以真实音频流时长为准，避免歌单旧元数据偏长导致后半段未播完即触发下一首
   const effectiveDuration = durationSec > 0 ? durationSec : Math.max(currentTrack?.durationSec || 0, 1);
@@ -146,12 +205,13 @@ export function NowPlayingStageOverlay() {
     ? Math.max(1, Math.ceil((sleepTimerEndAt - Date.now()) / 60000))
     : null;
 
-  /** 全屏舞台主区上下滑切歌（上滑切换下一首，下滑切换上一首，滚动词表模式除外） */
+  /** 全屏舞台主区全向创意手势（上下切歌 + 左右视觉切镜 + 双击红心收藏） */
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (panelOpen || elysiumMode === 'pendolo' || elysiumMode === 'tilt') return;
+    if (panelOpen) return;
     if ((e.target as HTMLElement | null)?.closest('button, input, [role="slider"]')) return;
     swipeRef.current = {
       active: true,
+      axis: 'none',
       startX: e.clientX,
       startY: e.clientY,
       pointerId: e.pointerId,
@@ -162,8 +222,26 @@ export function NowPlayingStageOverlay() {
     if (!swipeRef.current.active || swipeRef.current.pointerId !== e.pointerId) return;
     const dx = e.clientX - swipeRef.current.startX;
     const dy = e.clientY - swipeRef.current.startY;
-    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+
+    if (swipeRef.current.axis === 'none') {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        swipeRef.current.axis = 'x';
+      } else if (
+        Math.abs(dy) > 14 &&
+        Math.abs(dy) > Math.abs(dx) * 1.2 &&
+        elysiumMode !== 'pendolo' &&
+        elysiumMode !== 'tilt'
+      ) {
+        swipeRef.current.axis = 'y';
+      }
+    }
+
+    if (swipeRef.current.axis === 'x') {
+      setSwipeOffsetX(Math.max(-110, Math.min(110, dx * 0.62)));
+      setSwipeOffsetY(0);
+    } else if (swipeRef.current.axis === 'y') {
       setSwipeOffsetY(Math.max(-110, Math.min(110, dy * 0.65)));
+      setSwipeOffsetX(0);
     }
   };
 
@@ -171,14 +249,43 @@ export function NowPlayingStageOverlay() {
     if (!swipeRef.current.active || swipeRef.current.pointerId !== e.pointerId) return;
     const dy = e.clientY - swipeRef.current.startY;
     const dx = e.clientX - swipeRef.current.startX;
+    const lockedAxis = swipeRef.current.axis;
     swipeRef.current.active = false;
+    swipeRef.current.axis = 'none';
     setSwipeOffsetY(0);
+    setSwipeOffsetX(0);
 
-    if (Math.abs(dy) >= 68 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+    // 1. 左右滑动：切换舞台视觉演出模式
+    if (lockedAxis === 'x' && Math.abs(dx) >= 62) {
+      switchVisualModeByDelta(dx < 0 ? 1 : -1);
+      return;
+    }
+
+    // 2. 上下滑动：切歌
+    if (lockedAxis === 'y' && Math.abs(dy) >= 68) {
       if (dy < 0) {
         void nextTrack();
       } else {
         void prevTrack();
+      }
+      return;
+    }
+
+    // 3. 双击空白舞台：触发浪漫「脉冲心动红心」收藏
+    if (Math.hypot(dx, dy) < 12 && currentTrack) {
+      const now = performance.now();
+      const prevTap = lastTapRef.current;
+      if (now - prevTap.time < 320 && Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 48) {
+        lastTapRef.current = { time: 0, x: 0, y: 0 };
+        setHeartBurst({ id: Date.now(), x: e.clientX, y: e.clientY });
+        window.setTimeout(() => setHeartBurst(null), 780);
+        if (!liked) {
+          void toggleFavorite(currentTrack);
+        } else {
+          toast.info(`已收藏「${currentTrack.title}」`);
+        }
+      } else {
+        lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
       }
     }
   };
@@ -323,10 +430,75 @@ export function NowPlayingStageOverlay() {
               )}
             </AnimatePresence>
 
+            {/* 左右滑动「时空视觉切镜」实时提示浮标 */}
+            <AnimatePresence>
+              {Math.abs(swipeOffsetX) > 20 && (
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  className="pointer-events-none absolute left-1/2 top-1/2 z-40 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full border border-sky-300/35 bg-black/75 px-4 py-2 text-xs font-semibold text-white shadow-2xl backdrop-blur-xl"
+                >
+                  {swipeOffsetX < 0 ? (
+                    <>
+                      <ArrowLeft className="h-3.5 w-3.5 text-sky-300" />
+                      <span>
+                        切换视觉：{ELYSIUM_MODES[(modeIndex + 1) % ELYSIUM_MODES.length]?.label}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ArrowRight className="h-3.5 w-3.5 text-sky-300" />
+                      <span>
+                        切换视觉：
+                        {ELYSIUM_MODES[(modeIndex - 1 + ELYSIUM_MODES.length) % ELYSIUM_MODES.length]?.label}
+                      </span>
+                    </>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* 切换完成后的柔和居中视觉标识浮标 */}
+            <AnimatePresence>
+              {modeBanner && (
+                <motion.div
+                  key={modeBanner}
+                  initial={{ opacity: 0, y: 10, scale: 0.92 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -8, scale: 0.96 }}
+                  className="pointer-events-none absolute left-1/2 top-8 z-40 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-sky-300/40 bg-black/72 px-4 py-1.5 text-xs font-semibold text-sky-100 shadow-xl backdrop-blur-xl"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-sky-300" />
+                  <span>视觉模式 · {modeBanner}</span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* 双击屏幕绽放「脉冲心动收藏」红心光晕动画 */}
+            <AnimatePresence>
+              {heartBurst && (
+                <motion.div
+                  key={heartBurst.id}
+                  initial={{ opacity: 0.95, scale: 0.35 }}
+                  animate={{ opacity: 0, scale: 2.1, y: -34 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.72, ease: 'easeOut' }}
+                  style={{ left: heartBurst.x - 32, top: heartBurst.y - 32 }}
+                  className="pointer-events-none fixed z-50 flex h-16 w-16 items-center justify-center"
+                >
+                  <Heart className="h-14 w-14 fill-rose-400 text-rose-300 drop-shadow-[0_0_24px_rgba(251,113,133,0.95)]" />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
             <div
               className="h-full w-full will-change-transform transition-transform duration-150"
               style={{
-                transform: swipeOffsetY !== 0 ? `translate3d(0, ${swipeOffsetY.toFixed(1)}px, 0)` : undefined,
+                transform:
+                  swipeOffsetY !== 0 || swipeOffsetX !== 0
+                    ? `translate3d(${swipeOffsetX.toFixed(1)}px, ${swipeOffsetY.toFixed(1)}px, 0)`
+                    : undefined,
               }}
             >
               <ElysiumStageRenderer
@@ -343,61 +515,135 @@ export function NowPlayingStageOverlay() {
             </div>
           </div>
 
-          {/* 底部同行 Flex 排布：GPU 独立合成层，绝不重叠、绝不闪烁！ */}
+          {/* 底部旗舰双层播控浮坞（曲名 + 精准进度条 + 循环/上首/播停/下首/队列/控制台 6 键齐全） */}
           <footer
-            className="relative z-40 flex items-center justify-center gap-2.5 px-4 pb-5"
-            style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
+            className="relative z-40 flex flex-col items-center px-4"
+            style={{
+              paddingBottom:
+                'calc(max(env(safe-area-inset-bottom, 0px), var(--linse-safe-bottom, 0px)) + 16px)',
+              transform: 'translateZ(0)',
+              backfaceVisibility: 'hidden',
+            }}
           >
-            <div className="flex min-w-0 flex-1 max-w-[330px] items-center gap-2 rounded-full border border-white/14 bg-[#0d1018]/88 px-3.5 py-2 shadow-[0_12px_32px_rgba(0,0,0,0.52)]">
-              <button
-                type="button"
-                aria-label={isPlaying ? '暂停' : '播放'}
-                onClick={() => void togglePlay()}
-                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/95 transition hover:bg-white/15"
-              >
-                {isBuffering || isResolvingStream ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : isPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
+            <div className="w-full max-w-[396px] space-y-2.5 rounded-[28px] border border-white/14 bg-[#0b0e16]/86 px-4 py-3 shadow-[0_18px_48px_rgba(0,0,0,0.62)] backdrop-blur-2xl">
+              {/* 第一行：歌曲信息微标 + 拖拽实时时间气泡 */}
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-white/95">{currentTrack.title}</p>
+                  <p className="truncate text-[10px] text-white/55">{currentTrack.artist}</p>
+                </div>
+                {scrubSec !== null ? (
+                  <span className="tabular-nums shrink-0 rounded-full bg-sky-400/20 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-200">
+                    跳转至 {formatTime(scrubSec)}
+                  </span>
                 ) : (
-                  <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                  <span className="shrink-0 text-[10px] text-white/40">左右滑切镜 · 双击收藏</span>
                 )}
-              </button>
+              </div>
 
-              <span className="tabular-nums w-9 shrink-0 text-right font-mono text-[10px] text-white/70">
-                {currentTrack.isLive ? 'LIVE' : formatTime(displayPos)}
-              </span>
-              <Slider
-                value={[currentTrack.isLive ? 100 : Math.min(displayPos, effectiveDuration)]}
-                max={currentTrack.isLive ? 100 : effectiveDuration}
-                step={0.5}
-                disabled={Boolean(currentTrack.isLive)}
-                onValueChange={(vals) => setScrubSec(vals[0] ?? 0)}
-                onValueCommit={(vals) => {
-                  const target = vals[0] ?? 0;
-                  setScrubSec(null);
-                  void seekTo(target);
-                }}
-                className="flex-1"
-              />
-              <span className="tabular-nums w-9 shrink-0 font-mono text-[10px] text-white/60">
-                {currentTrack.isLive ? 'LIVE' : formatTime(effectiveDuration)}
-              </span>
+              {/* 第二行：全宽发光进度条 */}
+              <div className="flex items-center gap-2.5">
+                <span className="tabular-nums w-9 shrink-0 text-right font-mono text-[10px] text-white/75">
+                  {currentTrack.isLive ? 'LIVE' : formatTime(displayPos)}
+                </span>
+                <Slider
+                  value={[currentTrack.isLive ? 100 : Math.min(displayPos, effectiveDuration)]}
+                  max={currentTrack.isLive ? 100 : effectiveDuration}
+                  step={0.5}
+                  disabled={Boolean(currentTrack.isLive)}
+                  onValueChange={(vals) => setScrubSec(vals[0] ?? 0)}
+                  onValueCommit={(vals) => {
+                    const target = vals[0] ?? 0;
+                    setScrubSec(null);
+                    void seekTo(target);
+                  }}
+                  className="flex-1"
+                />
+                <span className="tabular-nums w-9 shrink-0 font-mono text-[10px] text-white/60">
+                  {currentTrack.isLive ? 'LIVE' : formatTime(effectiveDuration)}
+                </span>
+              </div>
+
+              {/* 第三行：6 键旗舰播控栏（循环模式 / 上一首 / 播放暂停大圆钮 / 下一首 / 队列 / 控制台） */}
+              <div className="flex items-center justify-between pt-0.5">
+                <button
+                  type="button"
+                  aria-label="切换循环或随机模式"
+                  title={shuffle ? '随机播放' : repeatMode === 'one' ? '单曲循环' : '列表循环'}
+                  onClick={handleCyclePlayOrder}
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-full transition',
+                    shuffle || repeatMode === 'one'
+                      ? 'bg-sky-400/20 text-sky-200'
+                      : 'text-white/65 hover:bg-white/10 hover:text-white',
+                  )}
+                >
+                  {shuffle ? (
+                    <Shuffle className="h-4 w-4" />
+                  ) : repeatMode === 'one' ? (
+                    <Repeat1 className="h-4 w-4" />
+                  ) : (
+                    <Repeat className="h-4 w-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="上一首"
+                  onClick={() => void prevTrack()}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10 active:scale-90"
+                >
+                  <SkipBack className="h-5 w-5 fill-current" />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={isPlaying ? '暂停' : '播放'}
+                  onClick={() => void togglePlay()}
+                  className="btn-3d-tactile flex h-12 w-12 items-center justify-center rounded-full bg-white text-zinc-950 shadow-[0_0_24px_rgba(255,255,255,0.35)] transition hover:scale-105 active:scale-95"
+                >
+                  {isBuffering || isResolvingStream ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : isPlaying ? (
+                    <Pause className="h-5 w-5 fill-current" />
+                  ) : (
+                    <Play className="ml-0.5 h-5 w-5 fill-current" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="下一首"
+                  onClick={() => void nextTrack()}
+                  className="flex h-10 w-10 items-center justify-center rounded-full text-white/85 transition hover:bg-white/10 active:scale-90"
+                >
+                  <SkipForward className="h-5 w-5 fill-current" />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label="打开待播队列"
+                  onClick={() => setQueueDrawerOpen(true)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full text-white/70 transition hover:bg-white/10 hover:text-white"
+                >
+                  <ListMusic className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  aria-label={panelOpen ? '收起控制卡' : '打开视觉与音频控制卡'}
+                  onClick={() => setPanelOpen((v) => !v)}
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-full border transition',
+                    panelOpen
+                      ? 'border-white/70 bg-white text-zinc-950'
+                      : 'border-white/16 bg-white/[0.06] text-white/85 hover:border-sky-300/50',
+                  )}
+                >
+                  {panelOpen ? <X className="h-4 w-4 stroke-[2.5]" /> : <SlidersHorizontal className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
-
-            <button
-              type="button"
-              aria-label={panelOpen ? '收起控制卡' : '打开视觉与音频控制卡'}
-              onClick={() => setPanelOpen((v) => !v)}
-              className={cn(
-                'flex h-10 w-10 shrink-0 items-center justify-center rounded-full border shadow-[0_10px_24px_rgba(0,0,0,0.55)] transition',
-                panelOpen
-                  ? 'border-white/70 bg-white text-zinc-950'
-                  : 'border-white/16 bg-[#0d1018]/90 text-white/90 hover:border-sky-300/50',
-              )}
-            >
-              {panelOpen ? <X className="h-4 w-4 stroke-[2.5]" /> : <SlidersHorizontal className="h-4 w-4" />}
-            </button>
           </footer>
 
           {/* 点击卡片外任意空白区域立即关闭控制弹窗 */}
@@ -427,7 +673,7 @@ export function NowPlayingStageOverlay() {
                 transition={{ duration: 0.18, ease: 'easeOut' }}
                 onClick={(e) => e.stopPropagation()}
                 style={{ transform: 'translateZ(0)', backfaceVisibility: 'hidden' }}
-                className="absolute bottom-20 right-4 z-50 w-[264px] sm:bottom-20 sm:right-6 sm:w-[276px]"
+                className="absolute bottom-36 right-4 z-50 w-[264px] sm:bottom-36 sm:right-6 sm:w-[276px]"
               >
                 <div className="relative overflow-hidden rounded-[26px] border border-white/16 bg-[#0d1019]/[0.96] p-3.5 text-white shadow-[0_24px_60px_rgba(0,0,0,0.78)]">
                   <div className="relative aspect-[16/11] w-full overflow-hidden rounded-[18px] border border-white/12 bg-zinc-950 shadow-lg">

@@ -400,6 +400,13 @@ export async function searchCatalogByPlatform(
       return searchKgCatalog(keyword, sourceId, sourceName);
     case 'mg':
       return searchMgCatalog(keyword, sourceId, sourceName);
+    case 'qs':
+      return (await searchWyCatalog(keyword, sourceId, `${sourceName} · 汽水`)).map((t) => ({
+        ...t,
+        id: `${sourceId}:qs:${t.rawId}`,
+        platform: 'qs',
+        sourceName: `${sourceName} · 汽水`,
+      }));
     default:
       return [];
   }

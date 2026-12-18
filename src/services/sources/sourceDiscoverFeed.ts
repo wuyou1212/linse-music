@@ -4,6 +4,11 @@ import {
   fetchQQMusicChartTracks,
   fetchQQPlaylistTracks,
 } from '@/services/accounts/qqMusicAccount';
+import {
+  fetchQishuiChartTracks,
+  fetchQishuiDiscoverTracks,
+  fetchQishuiPlaylistTracks,
+} from '@/services/accounts/qishuiAccount';
 import { fetchBilibiliMusicChart } from '@/services/sources/bilibiliSource';
 import { searchCatalogByPlatform } from '@/services/sources/lxCatalogSearch';
 import { isMusicFreeLoaded, loadMusicFreePlugin, searchMusicFreePlugin } from '@/services/plugins/musicFreeRuntime';
@@ -21,11 +26,12 @@ import type {
 export function buildDiscoverSourceOptions(params: {
   neteaseAccount: ConnectedAccount | null;
   qqAccount: ConnectedAccount | null;
+  qishuiAccount?: ConnectedAccount | null;
   plugins: InstalledPlugin[];
   favoritesCount: number;
   localCount: number;
 }): DiscoverSourceOption[] {
-  const { neteaseAccount, qqAccount, plugins, favoritesCount, localCount } = params;
+  const { neteaseAccount, qqAccount, qishuiAccount, plugins, favoritesCount, localCount } = params;
   const options: DiscoverSourceOption[] = [];
   const seen = new Set<string>();
   const pushOnce = (opt: DiscoverSourceOption) => {
@@ -68,6 +74,24 @@ export function buildDiscoverSourceOptions(params: {
         badge: `${pl.trackCount}首`,
         platform: 'tx',
         accent: '#10b981',
+      });
+    }
+  }
+  if (qishuiAccount?.connected) {
+    pushOnce({
+      id: 'qishui_personal',
+      label: `汽水 · ${qishuiAccount.nickname}`,
+      badge: '账号',
+      platform: 'qs',
+      accent: '#38bdf8',
+    });
+    for (const pl of qishuiAccount.playlists.filter((p) => p.trackCount > 0).slice(0, 4)) {
+      pushOnce({
+        id: `qs_pl:${pl.id}`,
+        label: `汽水 · ${pl.name}`,
+        badge: `${pl.trackCount}首`,
+        platform: 'qs',
+        accent: '#06b6d4',
       });
     }
   }
@@ -125,6 +149,15 @@ export function buildDiscoverSourceOptions(params: {
           accent: '#f472b6',
         });
       }
+      if (codes.includes('qs')) {
+        pushOnce({
+          id: 'qs_chart',
+          label: '汽水 · 抖音热歌',
+          badge: p.name.slice(0, 6),
+          platform: 'qs',
+          accent: '#22d3ee',
+        });
+      }
     } else if (p.format === 'musicfree') {
       pushOnce({
         id: `mf:${p.id}`,
@@ -150,6 +183,13 @@ export function buildDiscoverSourceOptions(params: {
     badge: '热榜',
     platform: 'tx',
     accent: '#34d399',
+  });
+  pushOnce({
+    id: 'qs_chart',
+    label: '汽水 · 抖音热歌',
+    badge: '热榜',
+    platform: 'qs',
+    accent: '#22d3ee',
   });
   pushOnce({
     id: 'bilibili',
@@ -188,11 +228,12 @@ export async function fetchDiscoverTracksBySource(params: {
   sourceId: string;
   neteaseAccount: ConnectedAccount | null;
   qqAccount: ConnectedAccount | null;
+  qishuiAccount?: ConnectedAccount | null;
   plugins: InstalledPlugin[];
   favorites: MusicTrack[];
   localTracks: MusicTrack[];
 }): Promise<MusicTrack[]> {
-  const { sourceId, neteaseAccount, qqAccount, plugins, favorites, localTracks } = params;
+  const { sourceId, neteaseAccount, qqAccount, qishuiAccount, plugins, favorites, localTracks } = params;
 
   if (sourceId === 'favorites') return favorites;
   if (sourceId === 'local') return localTracks;
@@ -220,6 +261,20 @@ export async function fetchDiscoverTracksBySource(params: {
       qqAccount?.cookie,
       `QQ 音乐 · ${pl?.name || '云端歌单'}`,
     );
+  }
+  if (sourceId === 'qishui_personal') {
+    return fetchQishuiDiscoverTracks(qishuiAccount || null);
+  }
+  if (sourceId.startsWith('qs_pl:')) {
+    const pid = sourceId.slice(6);
+    const pl = qishuiAccount?.playlists.find((p) => p.id === pid);
+    if (pl) {
+      return fetchQishuiPlaylistTracks(pl, qishuiAccount?.cookie);
+    }
+    return fetchQishuiChartTracks('汽水音乐 · 抖音热歌');
+  }
+  if (sourceId === 'qs_chart') {
+    return fetchQishuiChartTracks('汽水音乐 · 抖音热歌');
   }
   if (sourceId === 'wy_chart') {
     return fetchNeteasePlaylistTracks('3778678', neteaseAccount?.cookie, '网易云 · 热歌榜');

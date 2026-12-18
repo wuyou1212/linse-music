@@ -1,12 +1,16 @@
 import { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Activity,
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  BellRing,
   Box,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  CloudDownload,
   Code2,
   FileUp,
   Gauge,
@@ -18,13 +22,13 @@ import {
   Settings2,
   ShieldCheck,
   Sliders,
+  Sparkles,
   Trash2,
+  UserRound,
   Waves,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
-import { BorderBeam } from '@/components/ui/border-beam';
-import { MagicCard } from '@/components/ui/magic-card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,10 +41,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { SpatialCard3D } from '@/components/spatial/SpatialCard3D';
 import { AccountConnectCards } from '@/components/accounts/AccountConnectCards';
 import { ChinaAppUpdateCard } from '@/components/settings/ChinaAppUpdateCard';
 import { AudioEffectsDialog } from '@/components/folia/StageDialogs';
+import { APP_VERSION } from '@/services/appUpdater';
+import { isNativeApp, LinseNative } from '@/services/httpBridge';
 import { useLinseStore } from '@/store/useLinseStore';
 import type { InstalledPlugin, QualityLevel } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -48,6 +53,8 @@ import { cn } from '@/lib/utils';
 const QUALITIES: QualityLevel[] = ['128k', '320k', 'flac', 'flac24bit'];
 const RATES = [0.75, 1, 1.25, 1.5, 2];
 const SLEEP_MINUTES = [15, 30, 60];
+
+type SettingsSectionKey = 'accounts' | 'plugins' | 'audioVisual' | 'updateAbout';
 
 const FORMAT_META: Record<InstalledPlugin['format'], { label: string; colorClass: string }> = {
   lx: {
@@ -64,19 +71,108 @@ const FORMAT_META: Record<InstalledPlugin['format'], { label: string; colorClass
   },
 };
 
+interface SettingsAccordionProps {
+  title: string;
+  subtitle: string;
+  badge?: string;
+  badgeTone?: 'cyan' | 'emerald' | 'neutral';
+  icon: React.ReactNode;
+  open: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}
+
+/** 同类设置项统一手风琴折叠容器 */
+function SettingsAccordionCard({
+  title,
+  subtitle,
+  badge,
+  badgeTone = 'neutral',
+  icon,
+  open,
+  onToggle,
+  children,
+}: SettingsAccordionProps) {
+  return (
+    <section className="glass-3d-card overflow-hidden rounded-[24px] transition-colors">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition hover:bg-white/[0.03] sm:px-5"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-white/12 bg-white/[0.06]">
+            {icon}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[15px] font-bold text-white">{title}</h2>
+              {badge && (
+                <Badge
+                  className={cn(
+                    'border px-2 py-0 text-[10px] font-medium',
+                    badgeTone === 'emerald' &&
+                      'border-emerald-400/35 bg-emerald-400/15 text-emerald-200',
+                    badgeTone === 'cyan' &&
+                      'border-cyan-400/35 bg-cyan-400/15 text-cyan-200',
+                    badgeTone === 'neutral' &&
+                      'border-white/14 bg-white/10 text-white/75',
+                  )}
+                >
+                  {badge}
+                </Badge>
+              )}
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-white/50">{subtitle}</p>
+          </div>
+        </div>
+
+        <span
+          className={cn(
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/65 transition-transform duration-200',
+            open && 'rotate-180 bg-white/12 text-white',
+          )}
+        >
+          <ChevronDown className="h-4 w-4" />
+        </span>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div
+            key="body"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-white/10 px-4 pb-4 pt-3.5 sm:px-5 sm:pb-5">
+              {children}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </section>
+  );
+}
+
 /**
- * 精简高实用「设置」页：
- * 1. 内置完整「全网音源与插件管理」（无需单独音源页）
- * 2. 核心音频控制：首选音质、自动换源兜底、5 段均衡器、播放倍速、睡眠定时
- * 3. 3D 视听与数据工具：3D 空间光影开关、Smart Beat 律动、双语译文、清空历史、JSON 备份与还原
- * 4. 品牌署名：Linse · 作者：阿良木（零多余文案）
+ * 精简收纳版「设置」页（4 大同类手风琴分组，默认仅展开账号中枢，其余按需展开，彻底告别冗长平铺）：
+ * 1. 个人音乐账号（网易云 / QQ 音乐 / 汽水音乐 三合一标签）
+ * 2. 全网音源与插件（链接 / 本地文件 / 粘贴代码 + 优先级管理）
+ * 3. 音质、音效与视觉偏好（音质、倍速、定时、EQ、换源兜底、3D 光影、Smart Beat、双语歌词、灵动岛胶囊、通知栏权限）
+ * 4. 软件更新与关于（国内高速检查更新 + Linse 版本与作者阿良木）
  */
 export function SettingsPage() {
   const plugins = useLinseStore((s) => s.plugins);
   const pluginBusy = useLinseStore((s) => s.pluginBusy);
-  const palette = useLinseStore((s) => s.palette);
   const settings = useLinseStore((s) => s.settings);
   const sleepTimerEndAt = useLinseStore((s) => s.sleepTimerEndAt);
+  const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
+  const qqAccount = useLinseStore((s) => s.qqAccount);
+  const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
 
   const installFromUrl = useLinseStore((s) => s.installFromUrl);
   const installFromText = useLinseStore((s) => s.installFromText);
@@ -90,6 +186,13 @@ export function SettingsPage() {
   const setSleepTimerMinutes = useLinseStore((s) => s.setSleepTimerMinutes);
   const runSearch = useLinseStore((s) => s.runSearch);
 
+  const [openSections, setOpenSections] = useState<Record<SettingsSectionKey, boolean>>({
+    accounts: true,
+    plugins: false,
+    audioVisual: false,
+    updateAbout: false,
+  });
+
   const [urlInput, setUrlInput] = useState('');
   const [pasteInput, setPasteInput] = useState('');
   const [pasteName, setPasteName] = useState('');
@@ -100,7 +203,17 @@ export function SettingsPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const toggleSection = (key: SettingsSectionKey) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
   const sortedPlugins = [...plugins].sort((a, b) => a.priority - b.priority);
+  const readyPluginCount = sortedPlugins.filter((p) => p.enabled && p.status === 'ready').length;
+  const connectedAccountCount =
+    (neteaseAccount?.connected ? 1 : 0) +
+    (qqAccount?.connected ? 1 : 0) +
+    (qishuiAccount?.connected ? 1 : 0);
+
   const remainingSleepMin = sleepTimerEndAt
     ? Math.max(1, Math.ceil((sleepTimerEndAt - Date.now()) / 60000))
     : null;
@@ -139,83 +252,97 @@ export function SettingsPage() {
     }
   };
 
+  const handleOpenNotificationSettings = async () => {
+    if (!isNativeApp()) {
+      toast.info('请在手机端打开，系统将直达通知栏与澎湃超级岛权限设置');
+      return;
+    }
+    try {
+      await LinseNative.openNotificationSettings();
+    } catch {
+      toast.info('请前往手机「设置 → 应用管理 → Linse → 通知管理」开启通知与超级岛权限');
+    }
+  };
+
   return (
-    <div className="mx-auto max-w-4xl space-y-6 pb-10">
-      <BlurFade delay={0.02} duration={0.32}>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">设置、账号与全网音源</h1>
-          <p className="mt-0.5 text-xs text-white/55">
-            接入个人网易云音乐 / QQ 音乐、管理全网音源插件、音质策略与 3D 视听偏好
-          </p>
+    <div className="mx-auto max-w-4xl space-y-3.5 pb-10">
+      <BlurFade delay={0.02} duration={0.28}>
+        <div className="flex items-end justify-between gap-3 px-1">
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-white">设置中心</h1>
+            <p className="mt-0.5 text-xs text-white/50">
+              同类功能已分组收纳，点击任意卡片即可展开调节
+            </p>
+          </div>
+          <Badge className="border border-white/12 bg-white/[0.06] px-2.5 py-0.5 text-[10px] text-cyan-200">
+            v{APP_VERSION}
+          </Badge>
         </div>
       </BlurFade>
 
-      {/* ==================== 0. 个人音乐账号直连（网易云音乐 & QQ 音乐） ==================== */}
-      <BlurFade delay={0.04} duration={0.34}>
-        <AccountConnectCards />
+      {/* ==================== 分组 1：个人音乐账号（网易云 / QQ 音乐 / 汽水音乐） ==================== */}
+      <BlurFade delay={0.03} duration={0.3}>
+        <SettingsAccordionCard
+          title="个人音乐账号"
+          subtitle="网易云音乐 · QQ 音乐 · 汽水音乐 同步个人歌单与收藏"
+          badge={connectedAccountCount > 0 ? `已连 ${connectedAccountCount}/3` : '未连接'}
+          badgeTone={connectedAccountCount > 0 ? 'emerald' : 'neutral'}
+          icon={<UserRound className="h-4.5 w-4.5 text-cyan-300" />}
+          open={openSections.accounts}
+          onToggle={() => toggleSection('accounts')}
+        >
+          <AccountConnectCards />
+        </SettingsAccordionCard>
       </BlurFade>
 
-      {/* ==================== 1. 全网音源与插件中心（直接整合在设置内） ==================== */}
-      <BlurFade delay={0.05} duration={0.36}>
-        <MagicCard
-          gradientFrom={palette.primary}
-          gradientTo={palette.tertiary}
-          gradientOpacity={0.2}
-          className="glass-3d-slab relative overflow-hidden rounded-[26px] p-5 sm:p-6"
+      {/* ==================== 分组 2：全网音源与插件管理 ==================== */}
+      <BlurFade delay={0.05} duration={0.3}>
+        <SettingsAccordionCard
+          title="全网音源与插件"
+          subtitle="兼容 LX Music v2 (.js)、青听 music.json（含汽水源 QS）与 MusicFree"
+          badge={
+            sortedPlugins.length > 0
+              ? `已就绪 ${readyPluginCount}/${sortedPlugins.length}`
+              : '去导入'
+          }
+          badgeTone={readyPluginCount > 0 ? 'cyan' : 'neutral'}
+          icon={<PlugZap className="h-4.5 w-4.5 text-emerald-300" />}
+          open={openSections.plugins}
+          onToggle={() => toggleSection('plugins')}
         >
-          <BorderBeam
-            size={120}
-            duration={11}
-            borderWidth={1.2}
-            colorFrom={palette.primary}
-            colorTo={palette.tertiary}
-          />
+          <Tabs defaultValue="url" className="w-full">
+            <TabsList className="grid w-full grid-cols-3 border border-white/10 bg-white/[0.06]">
+              <TabsTrigger value="url" className="gap-1.5 text-xs">
+                <Link2 className="h-3.5 w-3.5" />
+                链接导入
+              </TabsTrigger>
+              <TabsTrigger value="file" className="gap-1.5 text-xs">
+                <FileUp className="h-3.5 w-3.5" />
+                本地文件
+              </TabsTrigger>
+              <TabsTrigger value="paste" className="gap-1.5 text-xs">
+                <Code2 className="h-3.5 w-3.5" />
+                粘贴代码
+              </TabsTrigger>
+            </TabsList>
 
-          <Tabs defaultValue="url" className="relative z-10 w-full">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-center gap-2">
-                <PlugZap className="h-5 w-5 text-cyan-300" />
-                <div>
-                  <h2 className="text-base font-bold text-white">全网音源与插件导入</h2>
-                  <p className="text-[11px] text-white/50">
-                    兼容 LX Music v2 (.js)、青听配置 (music.json) 与 MusicFree 插件 / 订阅
-                  </p>
-                </div>
-              </div>
-
-              <TabsList className="border border-white/10 bg-white/[0.06]">
-                <TabsTrigger value="url" className="gap-1.5 text-xs">
-                  <Link2 className="h-3.5 w-3.5" />
-                  链接导入
-                </TabsTrigger>
-                <TabsTrigger value="file" className="gap-1.5 text-xs">
-                  <FileUp className="h-3.5 w-3.5" />
-                  本地文件
-                </TabsTrigger>
-                <TabsTrigger value="paste" className="gap-1.5 text-xs">
-                  <Code2 className="h-3.5 w-3.5" />
-                  粘贴代码
-                </TabsTrigger>
-              </TabsList>
-            </div>
-
-            <TabsContent value="url" className="mt-4">
+            <TabsContent value="url" className="mt-3.5">
               <form onSubmit={handleInstallUrl} className="flex flex-col gap-2 sm:flex-row">
                 <Input
                   value={urlInput}
                   onChange={(e) => setUrlInput(e.target.value)}
                   placeholder="粘贴 .js / music.json / plugins.json 直链"
-                  className="h-11 flex-1 rounded-xl border-white/14 bg-white/[0.06] text-sm text-white placeholder:text-white/40"
+                  className="h-10 flex-1 rounded-xl border-white/14 bg-white/[0.06] text-xs text-white placeholder:text-white/40"
                 />
                 <Button
                   type="submit"
                   disabled={pluginBusy || !urlInput.trim()}
-                  className="btn-3d-tactile h-11 rounded-xl bg-white px-6 font-semibold text-zinc-950 hover:bg-zinc-200"
+                  className="btn-3d-tactile h-10 rounded-xl bg-white px-5 text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
                 >
                   {pluginBusy ? (
                     <>
-                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                      解析激活中...
+                      <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      解析中...
                     </>
                   ) : (
                     '拉取并激活'
@@ -224,7 +351,7 @@ export function SettingsPage() {
               </form>
             </TabsContent>
 
-            <TabsContent value="file" className="mt-4">
+            <TabsContent value="file" className="mt-3.5">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -249,32 +376,32 @@ export function SettingsPage() {
                 }}
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
-                  'flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-7 text-center transition',
+                  'flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-5 py-6 text-center transition',
                   dragOver
                     ? 'border-cyan-400 bg-cyan-400/15'
                     : 'border-white/15 bg-white/[0.03] hover:border-cyan-400/45 hover:bg-white/[0.06]',
                 )}
               >
                 {pluginBusy ? (
-                  <Loader2 className="h-7 w-7 animate-spin text-cyan-300" />
+                  <Loader2 className="h-6 w-6 animate-spin text-cyan-300" />
                 ) : (
-                  <FileUp className="h-7 w-7 text-cyan-300" />
+                  <FileUp className="h-6 w-6 text-cyan-300" />
                 )}
-                <p className="mt-2.5 text-sm font-semibold text-white">
+                <p className="mt-2 text-xs font-semibold text-white">
                   点击选择或拖入本地 `.js` / `.json` 音源文件
                 </p>
-                <p className="mt-1 text-xs text-white/50">
-                  自动去除 UTF-8 BOM 与 JSDoc 块注释，导入后立即可搜可播
+                <p className="mt-0.5 text-[11px] text-white/50">
+                  自动去除 UTF-8 BOM 与块注释，导入后立即可搜可播
                 </p>
               </div>
             </TabsContent>
 
-            <TabsContent value="paste" className="mt-4 space-y-2.5">
+            <TabsContent value="paste" className="mt-3.5 space-y-2">
               <Input
                 value={pasteName}
                 onChange={(e) => setPasteName(e.target.value)}
                 placeholder="可选：音源显示名（留空自动读取 @name）"
-                className="h-10 rounded-xl border-white/14 bg-white/[0.06] text-sm text-white"
+                className="h-9 rounded-xl border-white/14 bg-white/[0.06] text-xs text-white"
               />
               <textarea
                 value={pasteInput}
@@ -285,9 +412,10 @@ export function SettingsPage() {
               />
               <div className="flex justify-end">
                 <Button
+                  size="sm"
                   disabled={pluginBusy || !pasteInput.trim()}
                   onClick={() => void handlePasteInstall()}
-                  className="btn-3d-tactile rounded-xl bg-white px-5 font-semibold text-zinc-950"
+                  className="btn-3d-tactile rounded-xl bg-white px-5 text-xs font-semibold text-zinc-950"
                 >
                   解析并导入
                 </Button>
@@ -296,15 +424,15 @@ export function SettingsPage() {
           </Tabs>
 
           {/* 已装音源列表 */}
-          <div className="relative z-10 mt-5 space-y-2.5 border-t border-white/10 pt-4">
-            <div className="flex items-center justify-between text-xs text-white/60">
-              <span>已导入自定义音源（{sortedPlugins.length}）</span>
+          <div className="mt-4 space-y-2 border-t border-white/10 pt-3.5">
+            <div className="flex items-center justify-between text-[11px] text-white/55">
+              <span>已导入音源（{sortedPlugins.length}）</span>
               <span>搜索仅检索已导入音源与本地曲库</span>
             </div>
 
             {sortedPlugins.length === 0 ? (
               <p className="rounded-xl bg-white/[0.03] py-4 text-center text-xs text-white/45">
-                尚未导入第三方音源，导入后在首页顶部搜索栏即可跨平台聚合搜歌
+                尚未导入第三方音源，导入后在首页搜索栏即可跨平台聚合搜歌
               </p>
             ) : (
               <div className="space-y-2">
@@ -314,24 +442,24 @@ export function SettingsPage() {
                     <div
                       key={plugin.id}
                       className={cn(
-                        'rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 transition',
+                        'rounded-2xl border border-white/10 bg-white/[0.04] p-3 transition',
                         !plugin.enabled && 'opacity-55',
                       )}
                     >
-                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-white">{plugin.name}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-white">{plugin.name}</span>
                             <Badge variant="outline" className={cn('text-[10px]', badgeMeta.colorClass)}>
                               {badgeMeta.label}
                             </Badge>
                             {plugin.status === 'ready' ? (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300">
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-300">
                                 <CheckCircle2 className="h-3 w-3" />
-                                {plugin.enabled ? '已就绪' : '已停用'}
+                                {plugin.enabled ? '就绪' : '停用'}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[11px] text-rose-300">
+                              <span className="inline-flex items-center gap-0.5 text-[10px] text-rose-300">
                                 <AlertCircle className="h-3 w-3" />
                                 异常
                               </span>
@@ -415,202 +543,265 @@ export function SettingsPage() {
               </div>
             )}
           </div>
-        </MagicCard>
+        </SettingsAccordionCard>
       </BlurFade>
 
-      {/* ==================== 2. 音质与播放实用控制 ==================== */}
-      <SpatialCard3D maxTilt={4} className="p-5 space-y-5">
-        {/* 首选音质 */}
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Waves className="h-4 w-4 text-cyan-300" />
-            <span className="text-sm font-bold text-white">首选音质</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {QUALITIES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => void setPreferredQuality(q)}
-                className={cn(
-                  'rounded-full border px-3.5 py-1 text-xs font-semibold uppercase transition',
-                  settings.preferredQuality === q
-                    ? 'border-cyan-400 bg-cyan-400 text-zinc-950'
-                    : 'border-white/12 bg-white/[0.05] text-white/75 hover:bg-white/12',
-                )}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 播放倍速 */}
-        <div className="flex flex-col gap-2.5 border-t border-white/8 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Gauge className="h-4 w-4 text-cyan-300" />
-            <span className="text-sm font-bold text-white">播放倍速</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {RATES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => void setPlaybackRate(r)}
-                className={cn(
-                  'tabular-nums rounded-full border px-3 py-1 text-xs font-medium transition',
-                  settings.playbackRate === r
-                    ? 'border-white bg-white text-zinc-950'
-                    : 'border-white/12 bg-white/[0.05] text-white/75 hover:bg-white/12',
-                )}
-              >
-                {r}x
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* 睡眠定时 & 5 段均衡器 */}
-        <div className="flex flex-col gap-3 border-t border-white/8 pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 text-cyan-300" />
-            <span className="text-sm font-bold text-white">睡眠定时</span>
-            {remainingSleepMin && (
-              <Badge className="bg-cyan-400/20 text-[10px] text-cyan-200">
-                剩 {remainingSleepMin} 分钟
-              </Badge>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {SLEEP_MINUTES.map((m) => (
-              <Button
-                key={m}
-                size="sm"
-                variant="secondary"
-                onClick={() => setSleepTimerMinutes(m)}
-                className="h-7 rounded-full bg-white/8 px-3 text-xs text-white hover:bg-white/15"
-              >
-                {m}分
-              </Button>
-            ))}
-            {remainingSleepMin && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSleepTimerMinutes(null)}
-                className="h-7 rounded-full px-2.5 text-xs text-rose-300 hover:bg-rose-500/15"
-              >
-                取消
-              </Button>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setEqDialogOpen(true)}
-              className="ml-1 h-7 rounded-full border-cyan-400/40 bg-cyan-400/12 px-3 text-xs text-cyan-200 hover:bg-cyan-400/20"
-            >
-              <Sliders className="mr-1 h-3 w-3" />
-              5 段均衡器
-            </Button>
-          </div>
-        </div>
-      </SpatialCard3D>
-
-      {/* ==================== 3. 3D 视听体验与换源策略 ==================== */}
-      <section className="glass-3d-card divide-y divide-white/8 rounded-[24px] px-5">
-        <div className="flex items-center justify-between py-4">
-          <div className="pr-4">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <ShieldCheck className="h-4 w-4 text-emerald-300" />
-              全网无感自动换源兜底
-            </p>
-            <p className="mt-0.5 text-xs text-white/55">
-              主源上游超时或返回 522 时自动探活并切至可用源或 Bilibili 完整音轨
-            </p>
-          </div>
-          <Switch
-            checked={settings.autoFallback}
-            onCheckedChange={(v) => void updateSettings({ autoFallback: v })}
-          />
-        </div>
-
-        <div className="flex items-center justify-between py-4">
-          <div className="pr-4">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <Box className="h-4 w-4 text-cyan-300" />
-              全界面 3D 空间透视与光影视差
-            </p>
-            <p className="mt-0.5 text-xs text-white/55">
-              开启卡片 3D 指针倾角与高光折射；低电量时可一键关闭省电
-            </p>
-          </div>
-          <Switch
-            checked={settings.spatial3DEnabled}
-            onCheckedChange={(v) => void updateSettings({ spatial3DEnabled: v })}
-          />
-        </div>
-
-        <div className="flex items-center justify-between py-4">
-          <div className="pr-4">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <Activity className="h-4 w-4 text-violet-300" />
-              Smart Beat 声波节拍律动
-            </p>
-            <p className="mt-0.5 text-xs text-white/55">
-              实时采样音频低频能量，驱动乐土几何星环与流体光晕随节拍呼吸
-            </p>
-          </div>
-          <Switch
-            checked={settings.smartBeat}
-            onCheckedChange={(v) => void updateSettings({ smartBeat: v })}
-          />
-        </div>
-
-        <div className="flex items-center justify-between py-4">
-          <div className="pr-4">
-            <p className="flex items-center gap-1.5 text-sm font-semibold text-white">
-              <Languages className="h-4 w-4 text-amber-300" />
-              双语歌词译文显示
-            </p>
-            <p className="mt-0.5 text-xs text-white/55">
-              播放外语曲目时在乐土舞台底部自动呈现中文翻译
-            </p>
-          </div>
-          <Switch
-            checked={settings.showTranslation}
-            onCheckedChange={(v) => void updateSettings({ showTranslation: v })}
-          />
-        </div>
-      </section>
-
-      {/* ==================== 4. 国内高速检查更新与一键安装 ==================== */}
-      <ChinaAppUpdateCard />
-
-      {/* ==================== 5. 关于与作者署名（阿良木） ==================== */}
-      <SpatialCard3D maxTilt={8} className="p-5">
-        <div className="flex items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <img
-              src="/icon.png"
-              alt="Linse"
-              className="h-14 w-14 rounded-2xl border border-white/15 shadow-xl"
-            />
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base font-bold text-white">Linse</span>
-                <Badge className="bg-white/12 text-[10px] text-cyan-200">v2.7</Badge>
+      {/* ==================== 分组 3：音质、音效与视觉偏好 ==================== */}
+      <BlurFade delay={0.07} duration={0.3}>
+        <SettingsAccordionCard
+          title="音质、音效与视觉偏好"
+          subtitle="首选音质、倍速、5 段均衡器、3D 视效与灵动岛/通知栏播控"
+          badge={`${settings.preferredQuality.toUpperCase()} · ${settings.playbackRate}x`}
+          badgeTone="cyan"
+          icon={<Sliders className="h-4.5 w-4.5 text-violet-300" />}
+          open={openSections.audioVisual}
+          onToggle={() => toggleSection('audioVisual')}
+        >
+          <div className="space-y-4">
+            {/* 音频核心策略块 */}
+            <div className="space-y-3.5 rounded-2xl border border-white/10 bg-white/[0.03] p-3.5">
+              {/* 首选音质 */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Waves className="h-4 w-4 text-cyan-300" />
+                  <span className="text-xs font-bold text-white">首选音质</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {QUALITIES.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => void setPreferredQuality(q)}
+                      className={cn(
+                        'rounded-full border px-3 py-1 text-[11px] font-semibold uppercase transition',
+                        settings.preferredQuality === q
+                          ? 'border-cyan-400 bg-cyan-400 text-zinc-950'
+                          : 'border-white/12 bg-white/[0.05] text-white/75 hover:bg-white/12',
+                      )}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
               </div>
-              <p className="mt-1 text-xs text-white/65">
-                作者：<span className="font-semibold text-white">阿良木</span>
-              </p>
+
+              {/* 播放倍速 */}
+              <div className="flex flex-col gap-2 border-t border-white/8 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Gauge className="h-4 w-4 text-cyan-300" />
+                  <span className="text-xs font-bold text-white">播放倍速</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {RATES.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => void setPlaybackRate(r)}
+                      className={cn(
+                        'tabular-nums rounded-full border px-2.5 py-1 text-[11px] font-medium transition',
+                        settings.playbackRate === r
+                          ? 'border-white bg-white text-zinc-950'
+                          : 'border-white/12 bg-white/[0.05] text-white/75 hover:bg-white/12',
+                      )}
+                    >
+                      {r}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* 睡眠定时 & 5 段均衡器 */}
+              <div className="flex flex-col gap-2 border-t border-white/8 pt-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-cyan-300" />
+                  <span className="text-xs font-bold text-white">睡眠定时</span>
+                  {remainingSleepMin && (
+                    <Badge className="bg-cyan-400/20 text-[10px] text-cyan-200">
+                      剩 {remainingSleepMin} 分钟
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {SLEEP_MINUTES.map((m) => (
+                    <Button
+                      key={m}
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => setSleepTimerMinutes(m)}
+                      className="h-7 rounded-full bg-white/8 px-2.5 text-[11px] text-white hover:bg-white/15"
+                    >
+                      {m}分
+                    </Button>
+                  ))}
+                  {remainingSleepMin && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSleepTimerMinutes(null)}
+                      className="h-7 rounded-full px-2 text-[11px] text-rose-300 hover:bg-rose-500/15"
+                    >
+                      取消
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEqDialogOpen(true)}
+                    className="h-7 rounded-full border-cyan-400/40 bg-cyan-400/12 px-2.5 text-[11px] text-cyan-200 hover:bg-cyan-400/20"
+                  >
+                    <Sliders className="mr-1 h-3 w-3" />
+                    5 段均衡器
+                  </Button>
+                </div>
+              </div>
+            </div>
+
+            {/* 视听体验与灵动岛开关列表 */}
+            <div className="divide-y divide-white/8 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5">
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Sparkles className="h-3.5 w-3.5 text-cyan-300" />
+                    顶部灵动岛实时歌词胶囊
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    在顶部挖孔区展示可点击展开的悬浮灵动岛，并同步实时歌词到系统通知栏 / 澎湃超级岛
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.dynamicIslandEnabled !== false}
+                  onCheckedChange={(v) => void updateSettings({ dynamicIslandEnabled: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <BellRing className="h-3.5 w-3.5 text-sky-300" />
+                    系统通知栏与超级岛权限
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    开启通知与焦点通知 / 超级岛权限后，锁屏、息屏与状态栏挖孔区均可直接切歌与看词
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void handleOpenNotificationSettings()}
+                  className="h-7 shrink-0 rounded-full border border-white/12 bg-white/10 px-3 text-[11px] text-white hover:bg-white/18"
+                >
+                  去设置
+                </Button>
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
+                    全网无感自动换源兜底
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    主源超时或返回 522 时自动探活并切至可用源或 Bilibili 完整音轨
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.autoFallback}
+                  onCheckedChange={(v) => void updateSettings({ autoFallback: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Box className="h-3.5 w-3.5 text-cyan-300" />
+                    全界面 3D 空间透视与光影视差
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    卡片 3D 倾角与高光折射；低电量时可一键关闭省电
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.spatial3DEnabled}
+                  onCheckedChange={(v) => void updateSettings({ spatial3DEnabled: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Activity className="h-3.5 w-3.5 text-violet-300" />
+                    Smart Beat 声波节拍律动
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    实时采样低频能量，驱动流体光晕与舞台星环随节拍呼吸
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.smartBeat}
+                  onCheckedChange={(v) => void updateSettings({ smartBeat: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between py-3">
+                <div className="pr-3">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                    <Languages className="h-3.5 w-3.5 text-amber-300" />
+                    双语歌词译文显示
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-white/50">
+                    外语歌曲在舞台与灵动岛自动匹配中文翻译
+                  </p>
+                </div>
+                <Switch
+                  checked={settings.showTranslation}
+                  onCheckedChange={(v) => void updateSettings({ showTranslation: v })}
+                />
+              </div>
             </div>
           </div>
+        </SettingsAccordionCard>
+      </BlurFade>
 
-          <span className="hidden text-xs text-white/40 sm:inline">
-            3D 空间全网视听播放器
-          </span>
-        </div>
-      </SpatialCard3D>
+      {/* ==================== 分组 4：软件更新与关于 ==================== */}
+      <BlurFade delay={0.09} duration={0.3}>
+        <SettingsAccordionCard
+          title="软件更新与关于"
+          subtitle="GitHub 国内多线路高速检查更新 · 作者：阿良木"
+          badge={`v${APP_VERSION}`}
+          badgeTone="neutral"
+          icon={<CloudDownload className="h-4.5 w-4.5 text-cyan-300" />}
+          open={openSections.updateAbout}
+          onToggle={() => toggleSection('updateAbout')}
+        >
+          <div className="space-y-3.5">
+            <ChinaAppUpdateCard />
+
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="flex items-center gap-3.5">
+                <img
+                  src="/icon.png"
+                  alt="Linse"
+                  className="h-12 w-12 rounded-2xl border border-white/15 shadow-lg"
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-white">Linse</span>
+                    <Badge className="bg-white/12 text-[10px] text-cyan-200">
+                      v{APP_VERSION}
+                    </Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-white/60">
+                    作者：<span className="font-semibold text-white">阿良木</span>
+                  </p>
+                </div>
+              </div>
+              <span className="hidden text-xs text-white/40 sm:inline">
+                3D 空间全网视听播放器
+              </span>
+            </div>
+          </div>
+        </SettingsAccordionCard>
+      </BlurFade>
 
       {/* MusicFree 插件变量编辑弹窗 */}
       <Dialog

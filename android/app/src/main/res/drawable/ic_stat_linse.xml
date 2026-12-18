@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Linse 单色光学双叶瓣状态栏与灵动岛图标 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M12,2.2C7.4,5.4 5.2,9.8 6.4,14.8C7.1,17.8 9.2,20.2 12,21.8C10.1,18.2 9.8,14.2 11.4,10.6C12.7,7.6 15.1,5.2 18.2,3.6C16.3,2.5 14.2,2 12,2.2Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillAlpha="0.65"
+        android:pathData="M18.4,5.4C15.6,7.1 13.7,9.6 12.9,12.6C12,15.9 12.6,19.1 14.4,21.6C17.9,19.4 19.8,15.5 19.6,11.1C19.5,9 19.1,7.1 18.4,5.4Z" />
+</vector>

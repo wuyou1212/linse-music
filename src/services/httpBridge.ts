@@ -29,6 +29,7 @@ export interface NativePickedAudioTrack {
 export interface LinseNativePluginInterface {
   httpRequest(options: HttpBridgeRequest): Promise<HttpBridgeResponse>;
   playAudio(options: {
+    trackId?: string;
     url: string;
     title: string;
     artist: string;
@@ -37,6 +38,19 @@ export interface LinseNativePluginInterface {
     headers?: Record<string, string>;
     isLive?: boolean;
   }): Promise<void>;
+  preloadNextTrack(options: {
+    trackId: string;
+    url: string;
+    title: string;
+    artist: string;
+    album: string;
+    artworkUrl?: string;
+    headers?: Record<string, string>;
+  }): Promise<void>;
+  clearPreloadedNextTrack(): Promise<void>;
+  updateLiveLyric(options: { lyric: string }): Promise<void>;
+  setRepeatOneMode(options: { enabled: boolean }): Promise<void>;
+  openNotificationSettings(): Promise<void>;
   pauseAudio(): Promise<void>;
   resumeAudio(): Promise<void>;
   seekTo(options: { positionMs: number }): Promise<void>;
@@ -48,11 +62,12 @@ export interface LinseNativePluginInterface {
     durationMs: number;
     buffering: boolean;
     ended: boolean;
+    currentTrackId?: string;
     error?: string;
   }>;
   setEqualizer(options: { bands: number[] }): Promise<void>;
   openWebLogin(options: {
-    provider: 'qq' | 'netease';
+    provider: 'qq' | 'netease' | 'qishui';
     url: string;
     title: string;
     clearExisting?: boolean;

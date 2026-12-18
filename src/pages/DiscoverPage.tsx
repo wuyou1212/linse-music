@@ -45,6 +45,7 @@ export function DiscoverPage() {
   const plugins = useLinseStore((s) => s.plugins);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
+  const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
   const subsonicEnabled = useLinseStore((s) => s.settings.subsonic.enabled);
 
   const searchQuery = useLinseStore((s) => s.searchQuery);
@@ -73,11 +74,12 @@ export function DiscoverPage() {
       buildDiscoverSourceOptions({
         neteaseAccount,
         qqAccount,
+        qishuiAccount,
         plugins,
         favoritesCount: favorites.length,
         localCount: localTracks.length,
       }),
-    [neteaseAccount, qqAccount, plugins, favorites.length, localTracks.length],
+    [neteaseAccount, qqAccount, qishuiAccount, plugins, favorites.length, localTracks.length],
   );
 
   const activeSourceMeta =

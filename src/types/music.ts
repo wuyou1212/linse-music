@@ -130,17 +130,19 @@ export interface InstalledPlugin {
 
 export interface CloudPlaylistSummary {
   id: string;
-  provider: 'netease' | 'qq';
+  provider: 'netease' | 'qq' | 'qishui';
   name: string;
   coverUrl?: string;
   trackCount: number;
   creator?: string;
   description?: string;
   isLikedList?: boolean;
+  shareUrl?: string;
+  cachedTracks?: MusicTrack[];
 }
 
 export interface ConnectedAccount {
-  provider: 'netease' | 'qq';
+  provider: 'netease' | 'qq' | 'qishui';
   connected: boolean;
   authMode: 'cookie' | 'uid';
   uid: string;
@@ -195,6 +197,7 @@ export interface AppSettings {
   smartBeat: boolean;
   showTranslation: boolean;
   spatial3DEnabled: boolean;
+  dynamicIslandEnabled: boolean;
   playbackRate: number;
   volume: number;
   eqPreset: string;

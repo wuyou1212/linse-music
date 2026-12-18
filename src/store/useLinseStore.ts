@@ -19,6 +19,11 @@ import {
   fetchQQPlaylistTracks,
 } from '@/services/accounts/qqMusicAccount';
 import {
+  connectQishuiAccount,
+  fetchQishuiPlaylistByLink,
+  fetchQishuiPlaylistTracks,
+} from '@/services/accounts/qishuiAccount';
+import {
   hydratePluginsFromStorage,
   installPluginFromText,
   installPluginFromUrl,
@@ -61,6 +66,7 @@ const STORAGE_KEYS = {
   lyricOffsets: 'linse_lyric_offsets_v2',
   neteaseAccount: 'linse_account_netease_v1',
   qqAccount: 'linse_account_qq_v1',
+  qishuiAccount: 'linse_account_qishui_v1',
 };
 
 export const EQ_PRESETS: Record<string, { label: string; bands: number[] }> = {
@@ -85,6 +91,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   smartBeat: true,
   showTranslation: true,
   spatial3DEnabled: true,
+  dynamicIslandEnabled: true,
   playbackRate: 1,
   volume: 0.88,
   eqPreset: 'spatial_hall',
@@ -127,9 +134,10 @@ interface LinseStore {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
 
-  // 个人账号（网易云音乐 & QQ 音乐）
+  // 个人账号（网易云音乐 & QQ 音乐 & 汽水音乐）
   neteaseAccount: ConnectedAccount | null;
   qqAccount: ConnectedAccount | null;
+  qishuiAccount: ConnectedAccount | null;
   accountBusy: boolean;
   connectNetease: (authMode: 'cookie' | 'uid', credential: string) => Promise<void>;
   disconnectNetease: () => Promise<void>;
@@ -137,6 +145,10 @@ interface LinseStore {
   connectQQ: (authMode: 'cookie' | 'uid', credential: string) => Promise<void>;
   disconnectQQ: () => Promise<void>;
   refreshQQAccount: () => Promise<void>;
+  connectQishui: (authMode: 'cookie' | 'uid', credential: string) => Promise<void>;
+  disconnectQishui: () => Promise<void>;
+  refreshQishuiAccount: () => Promise<void>;
+  addQishuiPlaylistLink: (shareInput: string) => Promise<void>;
   loadCloudPlaylistTracks: (playlist: CloudPlaylistSummary) => Promise<MusicTrack[]>;
 
   // 播放状态
@@ -263,12 +275,120 @@ interface LinseStore {
 }
 
 let sleepTimerHandle: number | null = null;
+let preloadTimerHandle: number | null = null;
 let playRequestSerial = 0;
 let rescuedPlaySerial = -1;
 let discoverRequestSerial = 0;
 let initStarted = false;
 
-export const useLinseStore = create<LinseStore>((setState, getState) => ({
+interface PreloadedEntry {
+  stream: StreamResolution;
+  expiresAt: number;
+}
+const preloadedStreamCache = new Map<string, PreloadedEntry>();
+
+/** 根据播放毫秒与偏移查找当前句歌词（供灵动岛与通知栏实时显示） */
+function findCurrentLyricLine(
+  lyrics: LyricLine[],
+  positionSec: number,
+  offsetMs: number,
+): LyricLine | null {
+  if (!lyrics || lyrics.length === 0) return null;
+  const tMs = positionSec * 1000 + offsetMs;
+  let lo = 0;
+  let hi = lyrics.length - 1;
+  let idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lyrics[mid].timeMs <= tMs) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return idx >= 0 ? lyrics[idx] : null;
+}
+
+/** 计算播放队列中的下一首索引 */
+function computeNextQueueIndex(
+  queue: MusicTrack[],
+  queueIndex: number,
+  shuffle: boolean,
+  repeatMode: RepeatMode,
+): number {
+  if (queue.length === 0) return -1;
+  if (shuffle && queue.length > 1) {
+    let nextIdx = queueIndex;
+    for (let i = 0; i < 6 && nextIdx === queueIndex; i += 1) {
+      nextIdx = Math.floor(Math.random() * queue.length);
+    }
+    return nextIdx === queueIndex ? (queueIndex + 1) % queue.length : nextIdx;
+  }
+  const nextIdx = queueIndex + 1;
+  if (nextIdx >= queue.length) {
+    return repeatMode === 'off' ? -1 : 0;
+  }
+  return nextIdx;
+}
+
+export const useLinseStore = create<LinseStore>((setState, getState) => {
+  /** 后台提前预解析下一首歌的可播音频流，写入原生服务实现息屏/锁屏 0ms 无缝连播 */
+  const schedulePreloadNextTrack = (expectedSerial: number, delayMs = 2200) => {
+    if (preloadTimerHandle !== null) {
+      window.clearTimeout(preloadTimerHandle);
+      preloadTimerHandle = null;
+    }
+    const snap = getState();
+    if (snap.repeatMode === 'one' || snap.queue.length === 0) {
+      void audioEngine.clearPreloadedNext();
+      return;
+    }
+    preloadTimerHandle = window.setTimeout(() => {
+      preloadTimerHandle = null;
+      if (playRequestSerial !== expectedSerial) return;
+      const st = getState();
+      if (st.repeatMode === 'one' || st.queue.length === 0) {
+        void audioEngine.clearPreloadedNext();
+        return;
+      }
+      const nextIdx = computeNextQueueIndex(st.queue, st.queueIndex, st.shuffle, st.repeatMode);
+      if (nextIdx < 0 || nextIdx >= st.queue.length) {
+        void audioEngine.clearPreloadedNext();
+        return;
+      }
+      const nextTrack = st.queue[nextIdx];
+      if (!nextTrack || (st.currentTrack && nextTrack.id === st.currentTrack.id && st.queue.length === 1)) {
+        return;
+      }
+      const cached = preloadedStreamCache.get(nextTrack.id);
+      if (cached && cached.expiresAt > Date.now()) {
+        void audioEngine.preloadNext(nextTrack, cached.stream);
+        return;
+      }
+      void resolvePlayableStream({
+        track: nextTrack,
+        plugins: st.plugins,
+        preferredQuality: st.settings.preferredQuality,
+        autoFallback: st.settings.autoFallback,
+        neteaseAccount: st.neteaseAccount,
+        qqAccount: st.qqAccount,
+      })
+        .then((stream) => {
+          if (playRequestSerial !== expectedSerial) return;
+          preloadedStreamCache.set(nextTrack.id, {
+            stream,
+            expiresAt: Date.now() + 18 * 60 * 1000,
+          });
+          void audioEngine.preloadNext(nextTrack, stream);
+        })
+        .catch(() => {
+          // 预解析失败静默忽略，到歌尾时由 JS ended 事件兜底切歌
+        });
+    }, delayMs);
+  };
+
+  return {
   initialized: false,
   activeTab: 'discover',
   setActiveTab: (tab) =>
@@ -279,6 +399,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
 
   neteaseAccount: null,
   qqAccount: null,
+  qishuiAccount: null,
   accountBusy: false,
 
   connectNetease: async (authMode, credential) => {
@@ -364,10 +485,106 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     }
   },
 
+  connectQishui: async (authMode, credential) => {
+    setState({ accountBusy: true });
+    try {
+      const acct = await connectQishuiAccount({ authMode, credential });
+      await persistAccount(STORAGE_KEYS.qishuiAccount, acct);
+      setState({ qishuiAccount: acct, accountBusy: false });
+      toast.success(`已接入汽水音乐「${acct.nickname}」，同步 ${acct.playlists.length} 个歌单`);
+      void getState().selectDiscoverSource('qishui_personal');
+    } catch (err) {
+      setState({ accountBusy: false });
+      toast.error(err instanceof Error ? err.message : '汽水音乐接入失败');
+      throw err;
+    }
+  },
+
+  disconnectQishui: async () => {
+    await persistAccount(STORAGE_KEYS.qishuiAccount, null);
+    setState({ qishuiAccount: null });
+    toast.info('已断开汽水音乐账号');
+    if (
+      getState().discoverSourceId === 'qishui_personal' ||
+      getState().discoverSourceId.startsWith('qs_pl:')
+    ) {
+      void getState().selectDiscoverSource('qs_chart');
+    }
+  },
+
+  refreshQishuiAccount: async () => {
+    const acct = getState().qishuiAccount;
+    if (!acct) return;
+    setState({ accountBusy: true });
+    try {
+      const updatedPlaylists: CloudPlaylistSummary[] = [];
+      for (const pl of acct.playlists) {
+        const tracks = await fetchQishuiPlaylistTracks(pl, acct.cookie).catch(
+          () => pl.cachedTracks || [],
+        );
+        updatedPlaylists.push({
+          ...pl,
+          trackCount: tracks.length || pl.trackCount,
+          coverUrl: pl.coverUrl || tracks[0]?.artworkUrl,
+          cachedTracks: tracks.length > 0 ? tracks : pl.cachedTracks,
+        });
+      }
+      const next: ConnectedAccount = { ...acct, playlists: updatedPlaylists, syncedAt: Date.now() };
+      await persistAccount(STORAGE_KEYS.qishuiAccount, next);
+      setState({ qishuiAccount: next, accountBusy: false });
+      toast.success(`已刷新汽水音乐歌单（${updatedPlaylists.length} 个）`);
+    } catch {
+      setState({ accountBusy: false });
+      toast.error('刷新汽水音乐歌单失败');
+    }
+  },
+
+  addQishuiPlaylistLink: async (shareInput) => {
+    const acct = getState().qishuiAccount;
+    setState({ accountBusy: true });
+    try {
+      const res = await fetchQishuiPlaylistByLink(shareInput, acct?.cookie);
+      const base: ConnectedAccount = acct?.connected
+        ? acct
+        : {
+            provider: 'qishui',
+            connected: true,
+            authMode: 'uid',
+            uid: res.playlist.id,
+            nickname: res.ownerName || '汽水音乐空间',
+            avatarUrl: res.playlist.coverUrl,
+            vipLabel: '歌单链接直连',
+            playlists: [],
+          };
+      const mergedPl = [
+        res.playlist,
+        ...base.playlists.filter((p) => p.id !== res.playlist.id),
+      ];
+      const next: ConnectedAccount = {
+        ...base,
+        nickname: base.nickname === '汽水音乐账号' && res.ownerName ? res.ownerName : base.nickname,
+        avatarUrl: base.avatarUrl || res.playlist.coverUrl,
+        playlists: mergedPl,
+        syncedAt: Date.now(),
+      };
+      await persistAccount(STORAGE_KEYS.qishuiAccount, next);
+      setState({ qishuiAccount: next, accountBusy: false });
+      toast.success(`已导入汽水歌单「${res.playlist.name}」（${res.tracks.length} 首）`);
+    } catch (err) {
+      setState({ accountBusy: false });
+      toast.error(err instanceof Error ? err.message : '导入汽水歌单失败');
+      throw err;
+    }
+  },
+
   loadCloudPlaylistTracks: async (playlist) => {
     if (playlist.provider === 'netease') {
       const cookie = getState().neteaseAccount?.cookie;
       return fetchNeteasePlaylistTracks(playlist.id, cookie, `网易云 · ${playlist.name}`);
+    }
+    if (playlist.provider === 'qishui') {
+      const cookie = getState().qishuiAccount?.cookie;
+      return fetchQishuiPlaylistTracks(playlist, cookie);
     }
     const cookie = getState().qqAccount?.cookie;
     return fetchQQPlaylistTracks(playlist.id, cookie, `QQ 音乐 · ${playlist.name}`);
@@ -491,11 +708,12 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     const sourceId = overrideSourceId || getState().discoverSourceId || 'wy_chart';
     setState({ discoverLoading: true });
     try {
-      const { neteaseAccount, qqAccount, plugins, favorites, localTracks } = getState();
+      const { neteaseAccount, qqAccount, qishuiAccount, plugins, favorites, localTracks } = getState();
       const tracks = await fetchDiscoverTracksBySource({
         sourceId,
         neteaseAccount,
         qqAccount,
+        qishuiAccount,
         plugins,
         favorites,
         localTracks,
@@ -904,10 +1122,12 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     const cachedPlugins = readCachedPluginsSync();
     const cachedWy = readAccountSync(STORAGE_KEYS.neteaseAccount);
     const cachedQq = readAccountSync(STORAGE_KEYS.qqAccount);
+    const cachedQs = readAccountSync(STORAGE_KEYS.qishuiAccount);
     setState({
       ...(cachedPlugins.length > 0 ? { plugins: cachedPlugins } : {}),
       ...(cachedWy ? { neteaseAccount: cachedWy } : {}),
       ...(cachedQq ? { qqAccount: cachedQq } : {}),
+      ...(cachedQs ? { qishuiAccount: cachedQs } : {}),
     });
 
     audioEngine.bindCallbacks({
@@ -920,6 +1140,17 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
             positionSec: pos,
             durationSec: nextDur,
           });
+        }
+        // 同步实时歌词至系统通知栏与澎湃超级岛（仅文本变化时底层才会刷新）
+        if (st.currentTrack && st.lyrics.length > 0 && st.settings.dynamicIslandEnabled !== false) {
+          const line = findCurrentLyricLine(st.lyrics, pos, st.lyricOffsetMs);
+          if (line?.text) {
+            const text =
+              st.settings.showTranslation && line.translation
+                ? `${line.text} · ${line.translation}`
+                : line.text;
+            audioEngine.updateLiveLyric(text);
+          }
         }
       },
       onPlayStateChange: (isPlaying, isBuffering) => {
@@ -935,6 +1166,52 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
         } else {
           void getState().nextTrack();
         }
+      },
+      onAutoAdvanced: (trackId) => {
+        const st = getState();
+        if (!trackId || st.currentTrack?.id === trackId) return;
+        const idx = st.queue.findIndex((t) => t.id === trackId);
+        if (idx < 0) return;
+        const nextTrack = st.queue[idx];
+        const reqId = ++playRequestSerial;
+        const offsetMs = st.lyricOffsetsMap[nextTrack.id] || 0;
+        const cached = preloadedStreamCache.get(nextTrack.id);
+        const nextHistory = [nextTrack, ...st.history.filter((h) => h.id !== nextTrack.id)].slice(0, 80);
+        void set(STORAGE_KEYS.history, nextHistory);
+
+        setState({
+          currentTrack: nextTrack,
+          queueIndex: idx,
+          history: nextHistory,
+          isPlaying: true,
+          isBuffering: false,
+          isResolvingStream: false,
+          positionSec: 0,
+          durationSec: nextTrack.durationSec || 0,
+          streamInfo: cached?.stream || st.streamInfo,
+          lyrics: [],
+          lyricSourceLabel: '正在匹配时间轴歌词...',
+          lyricCandidates: [],
+          lyricOffsetMs: offsetMs,
+        });
+
+        void extractPaletteFromArtwork(nextTrack.artworkUrl, nextTrack.id).then((pal) => {
+          if (playRequestSerial !== reqId) return;
+          applyPaletteCssVars(pal);
+          setState({ palette: pal });
+        });
+
+        void fetchLyricsForTrack(nextTrack, getState().plugins).then((lrcRes) => {
+          if (playRequestSerial !== reqId) return;
+          setState({
+            lyrics: lrcRes.lines,
+            lyricSourceLabel: lrcRes.sourceLabel,
+            lyricCandidates: lrcRes.candidates,
+          });
+        });
+
+        // 立刻继续预解析下下首，实现锁屏通宵无限自动连播
+        schedulePreloadNextTrack(reqId, 1800);
       },
       onError: (msg) => {
         const st = getState();
@@ -984,6 +1261,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
       savedOffsets,
       idbWy,
       idbQq,
+      idbQs,
     ] = await Promise.all([
       get<MusicTrack[]>(STORAGE_KEYS.favorites),
       get<UserPlaylist[]>(STORAGE_KEYS.playlists),
@@ -993,6 +1271,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
       get<Record<string, number>>(STORAGE_KEYS.lyricOffsets),
       get<ConnectedAccount | null>(STORAGE_KEYS.neteaseAccount),
       get<ConnectedAccount | null>(STORAGE_KEYS.qqAccount),
+      get<ConnectedAccount | null>(STORAGE_KEYS.qishuiAccount),
     ]);
 
     const mergedSettings: AppSettings = {
@@ -1006,6 +1285,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
 
     const wyAcct = cachedWy || (idbWy?.connected ? idbWy : null);
     const qqAcct = cachedQq || (idbQq?.connected ? idbQq : null);
+    const qsAcct = cachedQs || (idbQs?.connected ? idbQs : null);
 
     // 清理旧版本可能残留的 itunes / radiobrowser 默认源
     const rawSavedSource = savedSettings?.discoverSourceId;
@@ -1041,6 +1321,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
       lyricOffsetsMap: savedOffsets || {},
       neteaseAccount: wyAcct,
       qqAccount: qqAcct,
+      qishuiAccount: qsAcct,
     });
 
     void hydratePluginsFromStorage().then((hydrated) => {
@@ -1112,14 +1393,18 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
 
     try {
       const { plugins, settings, neteaseAccount, qqAccount } = getState();
-      const stream = await resolvePlayableStream({
-        track,
-        plugins,
-        preferredQuality: settings.preferredQuality,
-        autoFallback: settings.autoFallback,
-        neteaseAccount,
-        qqAccount,
-      });
+      const cachedEntry = preloadedStreamCache.get(track.id);
+      const stream =
+        cachedEntry && cachedEntry.expiresAt > Date.now()
+          ? cachedEntry.stream
+          : await resolvePlayableStream({
+              track,
+              plugins,
+              preferredQuality: settings.preferredQuality,
+              autoFallback: settings.autoFallback,
+              neteaseAccount,
+              qqAccount,
+            });
       if (playRequestSerial !== reqId) return;
 
       setState({ streamInfo: stream, isResolvingStream: false });
@@ -1128,8 +1413,11 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
         if (stream.resolvedBy.includes('自动换源')) {
           toast.info(stream.resolvedBy);
         }
+        // 起播成功后自动在后台预解析下一首歌，保障息屏/锁屏也能无缝切歌
+        schedulePreloadNextTrack(reqId, 2200);
       } catch (playErr) {
         if (playRequestSerial !== reqId) return;
+        preloadedStreamCache.delete(track.id);
         if (settings.autoFallback && !stream.resolvedBy.includes('Bilibili')) {
           const fallback = await resolveOpenFallbackStream(
             track,
@@ -1140,6 +1428,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
             setState({ streamInfo: fallback });
             await audioEngine.play(track, fallback, settings.volume, settings.playbackRate);
             toast.info(`已自动切换至「${fallback.resolvedBy}」`);
+            schedulePreloadNextTrack(reqId, 2200);
             return;
           }
         }
@@ -1293,6 +1582,8 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     const curr = getState().repeatMode;
     const next = order[(order.indexOf(curr) + 1) % order.length];
     setState({ repeatMode: next });
+    audioEngine.setRepeatOneMode(next === 'one');
+    schedulePreloadNextTrack(playRequestSerial, 600);
     const labels: Record<RepeatMode, string> = {
       all: '列表循环',
       one: '单曲循环',
@@ -1304,6 +1595,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
   toggleShuffle: () => {
     const next = !getState().shuffle;
     setState({ shuffle: next });
+    schedulePreloadNextTrack(playRequestSerial, 600);
     toast.info(next ? '已开启随机播放' : '已关闭随机播放');
   },
 
@@ -1313,6 +1605,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     const insertAt = Math.min(filtered.length, Math.max(0, queueIndex + 1));
     filtered.splice(insertAt, 0, track);
     setState({ queue: filtered });
+    schedulePreloadNextTrack(playRequestSerial, 600);
     toast.success(`已添加到下一首播放：${track.title}`);
   },
 
@@ -1322,6 +1615,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     let nextIndex = queueIndex;
     if (index < queueIndex) nextIndex -= 1;
     setState({ queue: next, queueIndex: Math.min(nextIndex, next.length - 1) });
+    schedulePreloadNextTrack(playRequestSerial, 600);
   },
 
   clearQueue: () => {
@@ -1447,4 +1741,5 @@ export const useLinseStore = create<LinseStore>((setState, getState) => ({
     }
     toast.success('备份恢复完成（含个人账号、收藏、歌单与音源）');
   },
-}));
+  };
+});

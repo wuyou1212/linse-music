@@ -1,17 +1,17 @@
 {
   "repo": "wuyou1212/linse-music",
-  "updatedAt": "2026-12-17T06:00:00Z",
-  "version": "2.7.0",
-  "versionCode": 9,
-  "name": "Linse v2.7.0",
-  "changelog": "修复登录侵权问题，一些优化和修复",
-  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.7.0/Linse-v2.7.0.apk",
-  "size": 9618741,
+  "updatedAt": "2026-12-18T08:00:00Z",
+  "version": "2.8.0",
+  "versionCode": 10,
+  "name": "Linse v2.8.0",
+  "changelog": "1. 修复乐土放大后滑动卡顿与失灵问题\n2. 全面适配汽水音乐（分享歌单直连、桌面网页登录、抖音热歌与青听汽水源 QS）\n3. 设置页同类功能折叠收纳，界面清爽直观\n4. 升级播放舞台底部 6 键播控栏，新增左右滑动「时空视觉切镜」与双击「脉冲心动收藏」\n5. 修复亮屏与息屏播完不自动切歌，新增前台媒体通知栏播控及灵动岛 / 小米澎湃超级岛适配",
+  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.8.0/Linse-v2.8.0.apk",
+  "size": 10226072,
   "android": {
-    "versionName": "2.7.0",
-    "versionCode": 9,
-    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.7.0/Linse-v2.7.0.apk",
-    "sizeBytes": 9618741,
-    "notes": "修复登录侵权问题，一些优化和修复"
+    "versionName": "2.8.0",
+    "versionCode": 10,
+    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.8.0/Linse-v2.8.0.apk",
+    "sizeBytes": 10226072,
+    "notes": "1. 修复乐土放大后滑动卡顿与失灵问题\n2. 全面适配汽水音乐（分享歌单直连、桌面网页登录、抖音热歌与青听汽水源 QS）\n3. 设置页同类功能折叠收纳，界面清爽直观\n4. 升级播放舞台底部 6 键播控栏，新增左右滑动「时空视觉切镜」与双击「脉冲心动收藏」\n5. 修复亮屏与息屏播完不自动切歌，新增前台媒体通知栏播控及灵动岛 / 小米澎湃超级岛适配"
   }
 }

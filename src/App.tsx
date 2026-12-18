@@ -14,6 +14,7 @@ import { isNativeApp, LinseNative } from '@/services/httpBridge';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
 import { FluidAuraBackdrop } from '@/components/folia/FluidAuraBackdrop';
+import { DynamicIslandCapsule } from '@/components/folia/DynamicIslandCapsule';
 import { FoliaPlayerBar } from '@/components/folia/FoliaPlayerBar';
 import { QueueDialog } from '@/components/folia/StageDialogs';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
@@ -45,6 +46,8 @@ function LinseShell() {
   const plugins = useLinseStore((s) => s.plugins);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
+  const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
+  const settings = useLinseStore((s) => s.settings);
   const currentTrack = useLinseStore((s) => s.currentTrack);
   const isPlaying = useLinseStore((s) => s.isPlaying);
   const stageOpen = useLinseStore((s) => s.stageOpen);
@@ -142,8 +145,13 @@ function LinseShell() {
 
   const activePluginCount = plugins.filter((p) => p.enabled && p.status === 'ready').length;
   const connectedAccountsCount =
-    (neteaseAccount?.connected ? 1 : 0) + (qqAccount?.connected ? 1 : 0);
+    (neteaseAccount?.connected ? 1 : 0) +
+    (qqAccount?.connected ? 1 : 0) +
+    (qishuiAccount?.connected ? 1 : 0);
   const inElysium = activeTab === 'elysium';
+  const showDynamicIsland = Boolean(
+    currentTrack && !stageOpen && settings.dynamicIslandEnabled !== false && !inElysium,
+  );
 
   return (
     <div className="relative flex h-full w-full overflow-hidden text-zinc-50">
@@ -215,8 +223,8 @@ function LinseShell() {
                 })}
               </nav>
 
-              {/* 已接入的网易云 / QQ 音乐个人账号状态徽章 */}
-              {(neteaseAccount?.connected || qqAccount?.connected) && (
+              {/* 已接入的网易云 / QQ 音乐 / 汽水音乐个人账号状态徽章 */}
+              {(neteaseAccount?.connected || qqAccount?.connected || qishuiAccount?.connected) && (
                 <div className="space-y-1.5 border-t border-white/10 pt-3">
                   {neteaseAccount?.connected && (
                     <button
@@ -270,6 +278,32 @@ function LinseShell() {
                       </div>
                     </button>
                   )}
+                  {qishuiAccount?.connected && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('library')}
+                      className="flex w-full items-center gap-2 rounded-xl bg-cyan-500/10 px-2.5 py-1.5 text-left transition hover:bg-cyan-500/20"
+                    >
+                      {qishuiAccount.avatarUrl ? (
+                        <img
+                          src={qishuiAccount.avatarUrl}
+                          alt={qishuiAccount.nickname}
+                          referrerPolicy="no-referrer"
+                          className="h-6 w-6 rounded-full object-cover"
+                        />
+                      ) : (
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-cyan-500/30 text-[10px] font-bold text-cyan-100">
+                          汽
+                        </span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-[11px] font-semibold text-cyan-100">
+                          {qishuiAccount.nickname}
+                        </p>
+                        <p className="text-[9px] text-cyan-200/65">汽水音乐已同步</p>
+                      </div>
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -311,24 +345,26 @@ function LinseShell() {
 
         {/* 右侧主视口 */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {/* 移动端紧凑 3D 玻璃顶栏（仅首页「发现」保留；乐土/曲库/设置页全部隐藏，视觉更干净通透） */}
+          {/* 移动端紧凑 3D 玻璃顶栏（仅首页「发现」保留；播放时自动让出正中空间给灵动岛胶囊，左中右绝对对称零重叠） */}
           {activeTab === 'discover' && (
             <header
               style={{
                 paddingTop:
-                  'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 10px)',
+                  'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 8px)',
               }}
               className="flex items-center justify-between px-4 pb-2 lg:hidden"
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <img
                   src="/icon.png"
                   alt="Linse"
                   className="h-8 w-8 rounded-xl border border-white/18 shadow-md"
                 />
-                <div>
+                <div className="flex items-baseline">
                   <span className="text-sm font-bold tracking-tight text-white">Linse</span>
-                  <span className="ml-1.5 text-[10px] text-white/45">阿良木</span>
+                  {!showDynamicIsland && (
+                    <span className="ml-1.5 text-[10px] text-white/45">阿良木</span>
+                  )}
                 </div>
               </div>
 
@@ -344,7 +380,7 @@ function LinseShell() {
                 >
                   <Search className="h-4 w-4" />
                 </button>
-                {currentTrack && (
+                {currentTrack && !showDynamicIsland && (
                   <button
                     type="button"
                     onClick={() => openElysiumStage()}
@@ -372,8 +408,9 @@ function LinseShell() {
             style={
               !inElysium && activeTab !== 'discover'
                 ? {
-                    paddingTop:
-                      'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 14px)',
+                    paddingTop: showDynamicIsland
+                      ? 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 52px)'
+                      : 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 14px)',
                   }
                 : undefined
             }
@@ -441,6 +478,9 @@ function LinseShell() {
         </div>
       </div>
 
+      {/* 顶部交互式应用内灵动岛（实时歌词 + 展开播控卡片） */}
+      <DynamicIslandCapsule />
+
       {/* 全屏 WebGL 流体沉浸演出舞台 */}
       <NowPlayingStageOverlay />
 
@@ -450,13 +490,15 @@ function LinseShell() {
       {/* 启动自动检查更新弹窗 */}
       <StartupUpdatePrompt />
 
-      {/* 玻璃质感全局消息提醒（自动避开手机状态栏安全区） */}
+      {/* 玻璃质感全局消息提醒（自动避开手机状态栏与灵动岛胶囊） */}
       <Toaster
         theme="dark"
         position="top-center"
         toastOptions={{
           style: {
-            marginTop: 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
+            marginTop: showDynamicIsland
+              ? 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 50px)'
+              : 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
             background: 'rgba(15, 17, 26, 0.9)',
             backdropFilter: 'blur(24px)',
             border: '1px solid rgba(255,255,255,0.16)',

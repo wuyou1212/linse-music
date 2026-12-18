@@ -176,6 +176,30 @@ public class LinseNativePlugin extends Plugin {
         });
     }
 
+    @Override
+    public void load() {
+        super.load();
+        LinsePlaybackService.setEventListener((type, trackId) -> {
+            if (getBridge() == null) return;
+            WebView webView = getBridge().getWebView();
+            if (webView == null) return;
+            final String safeType = org.json.JSONObject.quote(type != null ? type : "");
+            final String safeTrackId = org.json.JSONObject.quote(trackId != null ? trackId : "");
+            webView.post(() -> {
+                try {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('linse-native-playback-event',{detail:{type:"
+                            + safeType
+                            + ",trackId:"
+                            + safeTrackId
+                            + "}}));",
+                        null
+                    );
+                } catch (Throwable ignored) {}
+            });
+        });
+    }
+
     @PluginMethod
     public void playAudio(PluginCall call) {
         String url = call.getString("url");
@@ -183,6 +207,7 @@ public class LinseNativePlugin extends Plugin {
             call.reject("Missing audio url");
             return;
         }
+        String trackId = call.getString("trackId", "");
         String title = call.getString("title", "Linse");
         String artist = call.getString("artist", "");
         String album = call.getString("album", "");
@@ -201,6 +226,7 @@ public class LinseNativePlugin extends Plugin {
 
         LinsePlaybackService.playStream(
             getContext(),
+            trackId,
             url,
             title,
             artist,
@@ -209,6 +235,78 @@ public class LinseNativePlugin extends Plugin {
             headersMap
         );
         call.resolve();
+    }
+
+    /** 预存下一首曲目的可播流，保障锁屏/息屏时也能毫秒级自动连播下一首 */
+    @PluginMethod
+    public void preloadNextTrack(PluginCall call) {
+        String url = call.getString("url");
+        if (url == null || url.trim().isEmpty()) {
+            LinsePlaybackService.clearPreloadedNext();
+            call.resolve();
+            return;
+        }
+        String trackId = call.getString("trackId", "");
+        String title = call.getString("title", "Linse");
+        String artist = call.getString("artist", "");
+        String album = call.getString("album", "");
+        String artworkUrl = call.getString("artworkUrl");
+        JSObject headersObj = call.getObject("headers");
+
+        Map<String, String> headersMap = new HashMap<>();
+        if (headersObj != null) {
+            Iterator<String> keys = headersObj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                String v = headersObj.getString(k);
+                if (v != null) headersMap.put(k, v);
+            }
+        }
+
+        LinsePlaybackService.preloadNext(trackId, url, title, artist, album, artworkUrl, headersMap);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void clearPreloadedNextTrack(PluginCall call) {
+        LinsePlaybackService.clearPreloadedNext();
+        call.resolve();
+    }
+
+    /** 实时同步当前句歌词至系统通知栏与澎湃超级岛 */
+    @PluginMethod
+    public void updateLiveLyric(PluginCall call) {
+        String lyric = call.getString("lyric", "");
+        LinsePlaybackService.updateLiveLyric(getContext(), lyric);
+        call.resolve();
+    }
+
+    /** 同步单曲循环模式至原生播放服务，确保息屏单曲循环准确无缝 */
+    @PluginMethod
+    public void setRepeatOneMode(PluginCall call) {
+        boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
+        LinsePlaybackService.setRepeatOneMode(enabled);
+        call.resolve();
+    }
+
+    /** 打开本应用系统通知权限页（方便一键开启通知栏播控与小米澎湃超级岛/焦点通知） */
+    @PluginMethod
+    public void openNotificationSettings(PluginCall call) {
+        try {
+            Intent intent = new Intent();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                intent.putExtra(Settings.EXTRA_APP_PACKAGE, getContext().getPackageName());
+            } else {
+                intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+            }
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Throwable err) {
+            call.reject(err.getMessage() != null ? err.getMessage() : "无法打开通知设置");
+        }
     }
 
     @PluginMethod
@@ -274,6 +372,7 @@ public class LinseNativePlugin extends Plugin {
             out.put("durationMs", snapshot.durationMs);
             out.put("buffering", snapshot.buffering);
             out.put("ended", snapshot.ended);
+            out.put("currentTrackId", snapshot.currentTrackId);
             if (snapshot.error != null) {
                 out.put("error", snapshot.error);
             }
@@ -713,6 +812,10 @@ public class LinseNativePlugin extends Plugin {
             return lower.contains("://m.music.163.com")
                 || lower.contains("://y.music.163.com/m/");
         }
+        if ("qishui".equalsIgnoreCase(provider)) {
+            return lower.contains("://m.music.douyin.com")
+                || lower.contains("://m.qishui.com");
+        }
         return lower.contains("://i.y.qq.com/n2/m")
             || lower.contains("://y.qq.com/m/")
             || lower.contains("://m.y.qq.com");
@@ -721,9 +824,14 @@ public class LinseNativePlugin extends Plugin {
     private static void clearProviderSessionCookies(String provider) {
         try {
             CookieManager cm = CookieManager.getInstance();
-            String[] domains = "netease".equalsIgnoreCase(provider)
-                ? new String[]{"https://music.163.com", "https://m.music.163.com", "https://interface.music.163.com"}
-                : new String[]{"https://y.qq.com", "https://i.y.qq.com", "https://c.y.qq.com", "https://u.y.qq.com", "https://qq.com", "https://xui.ptlogin2.qq.com"};
+            String[] domains;
+            if ("netease".equalsIgnoreCase(provider)) {
+                domains = new String[]{"https://music.163.com", "https://m.music.163.com", "https://interface.music.163.com"};
+            } else if ("qishui".equalsIgnoreCase(provider)) {
+                domains = new String[]{"https://music.douyin.com", "https://qishui.douyin.com", "https://qishui.com", "https://douyin.com"};
+            } else {
+                domains = new String[]{"https://y.qq.com", "https://i.y.qq.com", "https://c.y.qq.com", "https://u.y.qq.com", "https://qq.com", "https://xui.ptlogin2.qq.com"};
+            }
             for (String d : domains) {
                 String raw = cm.getCookie(d);
                 if (raw == null || raw.isEmpty()) continue;
@@ -742,8 +850,8 @@ public class LinseNativePlugin extends Plugin {
 
     /**
      * 内置全屏官方网页登录窗口（强制永久保持电脑版网页，绝不跳回手机版页面）：
-     * 直接加载 QQ 音乐（y.qq.com）或网易云音乐（music.163.com）电脑版官网登录页，
-     * 自动监听 CookieManager 并在检测到登录态时自动回传，也支持「清缓存重登」切换任意账号。
+     * 直接加载 QQ 音乐（y.qq.com）、网易云音乐（music.163.com）或汽水音乐（music.douyin.com/qishui）电脑版官网登录页，
+     * 自动监听 CookieManager 并在检测到登录态时自动回传，也支持「切换账号」清空旧缓存重登。
      */
     @SuppressLint("SetJavaScriptEnabled")
     @PluginMethod
@@ -752,12 +860,12 @@ public class LinseNativePlugin extends Plugin {
         final boolean clearExisting = Boolean.TRUE.equals(call.getBoolean("clearExisting", false));
         final String desktopHomeUrl = "netease".equalsIgnoreCase(provider)
             ? "https://music.163.com/"
-            : "https://y.qq.com/";
+            : ("qishui".equalsIgnoreCase(provider) ? "https://music.douyin.com/qishui" : "https://y.qq.com/");
         final String targetUrl = call.getString("url", desktopHomeUrl);
-        final String title = call.getString(
-            "title",
-            "netease".equalsIgnoreCase(provider) ? "网易云电脑版网页登录" : "QQ 音乐电脑版网页登录"
-        );
+        final String defaultTitle = "netease".equalsIgnoreCase(provider)
+            ? "网易云电脑版网页登录"
+            : ("qishui".equalsIgnoreCase(provider) ? "汽水音乐电脑版网页登录" : "QQ 音乐电脑版网页登录");
+        final String title = call.getString("title", defaultTitle);
 
         final Activity activity = getActivity();
         if (activity == null || activity.isFinishing()) {
@@ -997,13 +1105,22 @@ public class LinseNativePlugin extends Plugin {
     /** 汇总目标音乐平台多子域名下的全部 Cookie 并按 key 去重 */
     private static String collectProviderCookies(String provider) {
         CookieManager cm = CookieManager.getInstance();
-        String[] domains = "netease".equalsIgnoreCase(provider)
-            ? new String[]{
+        String[] domains;
+        if ("netease".equalsIgnoreCase(provider)) {
+            domains = new String[]{
                 "https://music.163.com",
                 "https://m.music.163.com",
                 "https://interface.music.163.com"
-            }
-            : new String[]{
+            };
+        } else if ("qishui".equalsIgnoreCase(provider)) {
+            domains = new String[]{
+                "https://music.douyin.com",
+                "https://qishui.douyin.com",
+                "https://qishui.com",
+                "https://douyin.com"
+            };
+        } else {
+            domains = new String[]{
                 "https://y.qq.com",
                 "https://i.y.qq.com",
                 "https://c.y.qq.com",
@@ -1011,6 +1128,7 @@ public class LinseNativePlugin extends Plugin {
                 "https://qq.com",
                 "https://xui.ptlogin2.qq.com"
             };
+        }
 
         Map<String, String> merged = new LinkedHashMap<>();
         for (String domain : domains) {
@@ -1040,6 +1158,12 @@ public class LinseNativePlugin extends Plugin {
         if (cookie == null || cookie.trim().isEmpty()) return false;
         if ("netease".equalsIgnoreCase(provider)) {
             return cookie.contains("MUSIC_U=") && !cookie.contains("MUSIC_U=;");
+        }
+        if ("qishui".equalsIgnoreCase(provider)) {
+            return (cookie.contains("sessionid=") && !cookie.contains("sessionid=;"))
+                || (cookie.contains("sessionid_ss=") && !cookie.contains("sessionid_ss=;"))
+                || (cookie.contains("sid_tt=") && !cookie.contains("sid_tt=;"))
+                || (cookie.contains("uid_tt=") && !cookie.contains("uid_tt=;"));
         }
         boolean hasKey = (cookie.contains("qm_keyst=") && !cookie.contains("qm_keyst=;"))
             || (cookie.contains("qqmusic_key=") && !cookie.contains("qqmusic_key=;"))

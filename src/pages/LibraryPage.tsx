@@ -43,6 +43,7 @@ export function LibraryPage() {
   const localTracks = useLinseStore((s) => s.localTracks);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
+  const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
   const accountBusy = useLinseStore((s) => s.accountBusy);
 
   const playTrack = useLinseStore((s) => s.playTrack);
@@ -57,6 +58,7 @@ export function LibraryPage() {
   const loadCloudPlaylistTracks = useLinseStore((s) => s.loadCloudPlaylistTracks);
   const refreshNeteaseAccount = useLinseStore((s) => s.refreshNeteaseAccount);
   const refreshQQAccount = useLinseStore((s) => s.refreshQQAccount);
+  const refreshQishuiAccount = useLinseStore((s) => s.refreshQishuiAccount);
   const setActiveTab = useLinseStore((s) => s.setActiveTab);
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
 
@@ -123,7 +125,13 @@ export function LibraryPage() {
 
   const handleCloneCloudToLocal = async () => {
     if (!openedCloudPl || cloudTracks.length === 0) return;
-    const created = await createPlaylist(openedCloudPl.name, `同步自 ${openedCloudPl.provider === 'netease' ? '网易云音乐' : 'QQ 音乐'}`);
+    const provLabel =
+      openedCloudPl.provider === 'netease'
+        ? '网易云音乐'
+        : openedCloudPl.provider === 'qishui'
+          ? '汽水音乐'
+          : 'QQ 音乐';
+    const created = await createPlaylist(openedCloudPl.name, `同步自 ${provLabel}`);
     for (const track of cloudTracks.slice(0, 60).reverse()) {
       await addTrackToPlaylist(created.id, track);
     }
@@ -131,20 +139,32 @@ export function LibraryPage() {
   };
 
   const renderCloudSection = (
-    provider: 'netease' | 'qq',
+    provider: 'netease' | 'qq' | 'qishui',
     account: ConnectedAccount | null,
     onRefresh: () => Promise<void>,
   ) => {
     const isWy = provider === 'netease';
-    const label = isWy ? '网易云音乐' : 'QQ 音乐';
+    const isQs = provider === 'qishui';
+    const label = isWy ? '网易云音乐' : isQs ? '汽水音乐' : 'QQ 音乐';
 
     if (!account?.connected) {
       return (
         <SpatialCard3D maxTilt={6} className="p-8 text-center">
-          <Cloud className={cn('mx-auto h-10 w-10', isWy ? 'text-rose-300' : 'text-emerald-300')} />
+          <Cloud
+            className={cn(
+              'mx-auto h-10 w-10',
+              isWy ? 'text-rose-300' : isQs ? 'text-cyan-300' : 'text-emerald-300',
+            )}
+          />
           <h3 className="mt-3 text-base font-bold text-white">尚未接入个人{label}账号</h3>
           <p className="mx-auto mt-1.5 max-w-md text-xs text-white/55">
-            前往「设置」输入 {isWy ? 'UID 或 MUSIC_U Cookie' : 'QQ 号或网页端 Cookie'}，即可一键同步你的「我喜欢」与全部自建/收藏歌单
+            前往「设置」输入{' '}
+            {isWy
+              ? 'UID 或网页登录'
+              : isQs
+                ? '汽水歌单分享链接或电脑版网页登录'
+                : 'QQ 号或电脑版网页登录'}
+            ，即可一键同步你的云端歌单与曲目
           </p>
           <Button
             onClick={() => setActiveTab('settings')}
@@ -170,7 +190,15 @@ export function LibraryPage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-lg font-bold text-white">{openedCloudPl.name}</h2>
-                  <Badge className={isWy ? 'bg-rose-500/20 text-rose-200' : 'bg-emerald-500/20 text-emerald-200'}>
+                  <Badge
+                    className={
+                      isWy
+                        ? 'bg-rose-500/20 text-rose-200'
+                        : isQs
+                          ? 'bg-cyan-500/20 text-cyan-200'
+                          : 'bg-emerald-500/20 text-emerald-200'
+                    }
+                  >
                     {label}
                   </Badge>
                 </div>
@@ -320,7 +348,9 @@ export function LibraryPage() {
     ? 'netease'
     : qqAccount?.connected
       ? 'qq'
-      : 'favorites';
+      : qishuiAccount?.connected
+        ? 'qishui'
+        : 'favorites';
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-10">
@@ -329,7 +359,7 @@ export function LibraryPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-white">私人唱片馆</h1>
             <p className="mt-0.5 text-xs text-white/55">
-              本机收藏、自建黑胶歌单、云端同步的网易云 / QQ 音乐歌单与本地无损音频
+              本机收藏、自建黑胶歌单、云端同步的网易云 / QQ / 汽水音乐歌单与本地无损音频
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -396,6 +426,10 @@ export function LibraryPage() {
               <Cloud className="h-3.5 w-3.5 text-emerald-300" />
               QQ 音乐 ({qqAccount?.playlists.length || 0})
             </TabsTrigger>
+            <TabsTrigger value="qishui" className="gap-1.5 text-xs">
+              <Cloud className="h-3.5 w-3.5 text-cyan-300" />
+              汽水 ({qishuiAccount?.playlists.length || 0})
+            </TabsTrigger>
             <TabsTrigger value="playlists" className="gap-1.5 text-xs">
               <ListMusic className="h-3.5 w-3.5" />
               本机歌单 ({playlists.length})
@@ -429,6 +463,10 @@ export function LibraryPage() {
 
         <TabsContent value="qq" className="mt-4">
           {renderCloudSection('qq', qqAccount, refreshQQAccount)}
+        </TabsContent>
+
+        <TabsContent value="qishui" className="mt-4">
+          {renderCloudSection('qishui', qishuiAccount, refreshQishuiAccount)}
         </TabsContent>
 
         <TabsContent value="playlists" className="mt-4 space-y-4">

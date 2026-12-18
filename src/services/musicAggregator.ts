@@ -34,7 +34,7 @@ function collectImportedCatalogPlatforms(
     .sort((a, b) => a.priority - b.priority);
 
   const map = new Map<string, { platform: string; sourceId: string; sourceName: string }>();
-  const supportedCatalogCodes = new Set(['wy', 'tx', 'kw', 'kg', 'mg']);
+  const supportedCatalogCodes = new Set(['wy', 'tx', 'kw', 'kg', 'mg', 'qs']);
 
   for (const p of enabledSorted) {
     if (p.format !== 'lx') continue;
@@ -317,7 +317,7 @@ export async function searchAlternativeSourcesForTrack(params: {
   for (const p of enabledPlugins.filter((x) => x.format === 'lx' || x.format === 'qingmusic')) {
     for (const code of p.platforms) {
       const lower = code.toLowerCase();
-      if (!['kw', 'tx', 'wy', 'kg', 'mg'].includes(lower) || seenPlat.has(lower)) continue;
+      if (!['kw', 'tx', 'wy', 'kg', 'mg', 'qs'].includes(lower) || seenPlat.has(lower)) continue;
       seenPlat.add(lower);
       tasks.push(
         searchCatalogByPlatform(lower, query, p.id, p.name)
