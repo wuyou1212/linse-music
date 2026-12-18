@@ -128,7 +128,7 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
               )}
               {isCached && (
                 <Badge className="h-4 shrink-0 border border-emerald-400/35 bg-emerald-400/15 px-1.5 text-[9px] text-emerald-200">
-                  离线
+                  已下载
                 </Badge>
               )}
             </div>
@@ -162,8 +162,8 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
           {track.platform !== 'local' && !track.isLive && (
             <button
               type="button"
-              aria-label={isCached ? '已缓存到本地' : '缓存到本地离线听'}
-              title={isCached ? '已缓存到本地（无网可听）' : '下载缓存到本地'}
+              aria-label={isCached ? '已下载到本地' : '下载到本地离线听'}
+              title={isCached ? '已下载到本地（无网可听）' : '下载这首歌到本地'}
               onClick={() => void cacheTrackToLocal(track)}
               className={cn(
                 'flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10',

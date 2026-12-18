@@ -392,8 +392,8 @@ export function NowPlayingStageOverlay() {
               <button
                 type="button"
                 onClick={() => void cacheTrackToLocal(currentTrack, streamInfo || undefined)}
-                aria-label={isCachedOffline ? '已离线缓存到本地' : '缓存到本地离线听'}
-                title={isCachedOffline ? '已离线缓存到本地（断网可听）' : '把这首歌缓存到本地（免网直听）'}
+                aria-label={isCachedOffline ? '已下载到本地' : '下载到本地离线听'}
+                title={isCachedOffline ? '已下载到本地（免网直听）' : '下载这首歌到本地（免网直听）'}
                 className={cn(
                   'flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border bg-black/38 transition hover:bg-black/60',
                   cachePct !== undefined

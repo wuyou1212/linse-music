@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ContentResolver;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -15,6 +16,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Base64;
@@ -602,9 +604,99 @@ public class LinseNativePlugin extends Plugin {
                 JSObject out = new JSObject();
                 out.put("tracks", new JSArray(valid.toString()));
                 out.put("totalBytes", totalBytes);
+                out.put("storageDir", getOfflineCacheDir().getAbsolutePath());
                 call.resolve(out);
             } catch (Throwable err) {
-                call.reject(err.getMessage() != null ? err.getMessage() : "读取离线缓存失败");
+                call.reject(err.getMessage() != null ? err.getMessage() : "读取本地下载失败");
+            }
+        });
+    }
+
+    /** 将已下载的本地歌曲导出到手机系统公共目录 Music/Linse/（Android 10+ 走 MediaStore 零存储权限要求） */
+    @PluginMethod
+    public void exportCachedTrackToPublicMusic(PluginCall call) {
+        final String trackId = call.getString("trackId", "").trim();
+        if (trackId.isEmpty()) {
+            call.reject("缺少曲目 ID");
+            return;
+        }
+        HTTP_EXECUTOR.execute(() -> {
+            try {
+                JSONObject target = null;
+                synchronized (CACHE_INDEX_LOCK) {
+                    JSONArray existing = readOfflineIndexArray();
+                    for (int i = 0; i < existing.length(); i++) {
+                        JSONObject item = existing.optJSONObject(i);
+                        if (item != null && trackId.equals(item.optString("trackId", ""))) {
+                            target = item;
+                            break;
+                        }
+                    }
+                }
+                if (target == null) {
+                    call.reject("未找到该本地已下载曲目");
+                    return;
+                }
+                File srcFile = new File(target.optString("audioPath", ""));
+                if (!srcFile.exists() || srcFile.length() < 1024) {
+                    call.reject("本地音频文件不存在");
+                    return;
+                }
+                String title = target.optString("title", "LinseAudio").replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+                String artist = target.optString("artist", "").replaceAll("[\\\\/:*?\"<>|]", "_").trim();
+                String name = srcFile.getName();
+                int dot = name.lastIndexOf('.');
+                String ext = dot > 0 ? name.substring(dot + 1).toLowerCase() : "mp3";
+                String mime = "audio/mpeg";
+                if ("flac".equals(ext)) mime = "audio/flac";
+                else if ("m4a".equals(ext) || "aac".equals(ext)) mime = "audio/mp4";
+                else if ("ogg".equals(ext)) mime = "audio/ogg";
+                else if ("wav".equals(ext)) mime = "audio/wav";
+
+                String displayFileName = (artist.isEmpty() ? title : (title + " - " + artist)) + "." + ext;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ContentResolver resolver = getContext().getContentResolver();
+                    ContentValues values = new ContentValues();
+                    values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayFileName);
+                    values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Linse");
+                    values.put(MediaStore.Audio.Media.IS_MUSIC, 1);
+                    values.put(MediaStore.Audio.Media.TITLE, title);
+                    if (!artist.isEmpty()) values.put(MediaStore.Audio.Media.ARTIST, artist);
+
+                    Uri itemUri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values);
+                    if (itemUri == null) {
+                        call.reject("写入系统 Music/Linse 目录失败");
+                        return;
+                    }
+                    try (FileInputStream in = new FileInputStream(srcFile);
+                         java.io.OutputStream outStream = resolver.openOutputStream(itemUri)) {
+                        if (outStream == null) throw new IllegalStateException("无法打开系统音乐输出流");
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) outStream.write(buf, 0, n);
+                        outStream.flush();
+                    }
+                    JSObject ok = new JSObject();
+                    ok.put("exportedPath", "Music/Linse/" + displayFileName);
+                    call.resolve(ok);
+                } else {
+                    File pubDir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Linse");
+                    if (!pubDir.exists()) pubDir.mkdirs();
+                    File dst = new File(pubDir, displayFileName);
+                    try (FileInputStream in = new FileInputStream(srcFile);
+                         FileOutputStream outStream = new FileOutputStream(dst)) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) outStream.write(buf, 0, n);
+                        outStream.flush();
+                    }
+                    JSObject ok = new JSObject();
+                    ok.put("exportedPath", dst.getAbsolutePath());
+                    call.resolve(ok);
+                }
+            } catch (Throwable err) {
+                call.reject(err.getMessage() != null ? err.getMessage() : "导出到系统音乐目录失败");
             }
         });
     }
@@ -820,9 +912,9 @@ public class LinseNativePlugin extends Plugin {
             String lastErr = "下载失败";
 
             OkHttpClient dlClient = BASE_HTTP_CLIENT.newBuilder()
-                .connectTimeout(12, TimeUnit.SECONDS)
-                .readTimeout(45, TimeUnit.SECONDS)
-                .callTimeout(10, TimeUnit.MINUTES)
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(22, TimeUnit.SECONDS)
+                .callTimeout(5, TimeUnit.MINUTES)
                 .build();
 
             boolean success = false;

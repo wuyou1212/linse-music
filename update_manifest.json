@@ -1,17 +1,17 @@
 {
   "repo": "wuyou1212/linse-music",
-  "updatedAt": "2026-12-18T16:15:00Z",
-  "version": "2.9.0",
-  "versionCode": 11,
-  "name": "Linse v2.9.0",
-  "changelog": "1. 重构乐土无限画布原生触控引擎与 GPU 视口剔除，彻底修复缩放后拖动卡顿与断触，并移除底部闪动播放弹窗\n2. 升级 Android 原生后台多曲目预加载队列与定时器保活，彻底修复软件在后台时无法自动播下一首\n3. 新增严格同曲指纹校验（强制核对歌名、原唱歌手、时长并过滤翻唱/DJ/片段），杜绝自动换源放错歌\n4. 新增一键手动缓存歌曲到本地功能（音频+封面+歌词持久落盘），曲库新增「已缓存」专区，无网免流直接听\n5. 全面提速起播：并发竞速换源 + 故障源自动熔断 + 直链缓存 + ExoPlayer 500ms 极速首帧开声",
-  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.9.0/Linse-v2.9.0.apk",
-  "size": 9654025,
+  "updatedAt": "2026-12-18T16:35:00Z",
+  "version": "3.0.0",
+  "versionCode": 12,
+  "name": "Linse v3.0.0",
+  "changelog": "1. 极致提速起播并修复频发报错：新增失联源整包熔断（不再被宕机源拖慢 10+ 秒）、1.1s 提前对冲并发换源、Bilibili 鉴权预热与并行解析，点歌速度大幅提升\n2. 在设置中心新增「下载与本地音乐管理」专区：支持查看存储占用与保存路径、搜索已下载歌曲、一键播放全部、删除清理，以及一键导出到手机系统 Music/Linse 公共目录\n3. 修复国内软件更新网络故障：淘汰已失效/劫持节点，全面切换至实测高速 EdgeOne / 香港直连 / CDN / Fastly jsDelivr 6 路并发竞速查更与下载",
+  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v3.0.0/Linse-v3.0.0.apk",
+  "size": 9659237,
   "android": {
-    "versionName": "2.9.0",
-    "versionCode": 11,
-    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.9.0/Linse-v2.9.0.apk",
-    "sizeBytes": 9654025,
-    "notes": "1. 重构乐土无限画布原生触控引擎与 GPU 视口剔除，彻底修复缩放后拖动卡顿与断触，并移除底部闪动播放弹窗\n2. 升级 Android 原生后台多曲目预加载队列与定时器保活，彻底修复软件在后台时无法自动播下一首\n3. 新增严格同曲指纹校验（强制核对歌名、原唱歌手、时长并过滤翻唱/DJ/片段），杜绝自动换源放错歌\n4. 新增一键手动缓存歌曲到本地功能（音频+封面+歌词持久落盘），曲库新增「已缓存」专区，无网免流直接听\n5. 全面提速起播：并发竞速换源 + 故障源自动熔断 + 直链缓存 + ExoPlayer 500ms 极速首帧开声"
+    "versionName": "3.0.0",
+    "versionCode": 12,
+    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v3.0.0/Linse-v3.0.0.apk",
+    "sizeBytes": 9659237,
+    "notes": "1. 极致提速起播并修复频发报错：新增失联源整包熔断（不再被宕机源拖慢 10+ 秒）、1.1s 提前对冲并发换源、Bilibili 鉴权预热与并行解析，点歌速度大幅提升\n2. 在设置中心新增「下载与本地音乐管理」专区：支持查看存储占用与保存路径、搜索已下载歌曲、一键播放全部、删除清理，以及一键导出到手机系统 Music/Linse 公共目录\n3. 修复国内软件更新网络故障：淘汰已失效/劫持节点，全面切换至实测高速 EdgeOne / 香港直连 / CDN / Fastly jsDelivr 6 路并发竞速查更与下载"
   }
 }

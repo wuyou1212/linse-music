@@ -3,6 +3,7 @@ import {
   Cloud,
   FileAudio,
   FolderOpen,
+  FolderOutput,
   HardDriveDownload,
   Heart,
   History,
@@ -45,6 +46,7 @@ export function LibraryPage() {
   const cachedTracks = useLinseStore((s) => s.cachedTracks);
   const cachedTotalBytes = useLinseStore((s) => s.cachedTotalBytes);
   const removeCachedTrack = useLinseStore((s) => s.removeCachedTrack);
+  const exportCachedTrackToMusic = useLinseStore((s) => s.exportCachedTrackToMusic);
   const clearAllCachedTracks = useLinseStore((s) => s.clearAllCachedTracks);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
@@ -404,7 +406,7 @@ export function LibraryPage() {
               value: qqAccount?.connected ? qqAccount.playlists.length : '未接入',
               accent: 'text-emerald-300',
             },
-            { label: '离线已缓存', value: cachedTracks.length, accent: 'text-emerald-300' },
+            { label: '已下载到本地', value: cachedTracks.length, accent: 'text-emerald-300' },
           ].map((stat) => (
             <SpatialCard3D key={stat.label} maxTilt={10} className="p-4">
               <p className="text-[11px] text-white/55">{stat.label}</p>
@@ -425,7 +427,7 @@ export function LibraryPage() {
             </TabsTrigger>
             <TabsTrigger value="cached" className="gap-1.5 text-xs">
               <HardDriveDownload className="h-3.5 w-3.5 text-emerald-300" />
-              已缓存 ({cachedTracks.length})
+              已下载 ({cachedTracks.length})
             </TabsTrigger>
             <TabsTrigger value="netease" className="gap-1.5 text-xs">
               <Cloud className="h-3.5 w-3.5 text-rose-300" />
@@ -472,11 +474,11 @@ export function LibraryPage() {
               <div>
                 <p className="flex items-center gap-2 text-sm font-bold text-white">
                   <HardDriveDownload className="h-4 w-4 text-emerald-300" />
-                  离线本地缓存歌曲（无网直听）
+                  已下载到本地的音乐（免网直听）
                 </p>
                 <p className="mt-0.5 text-xs text-white/55">
-                  已缓存 {cachedTracks.length} 首 · 占用{' '}
-                  {(cachedTotalBytes / (1024 * 1024)).toFixed(1)} MB · 播放时 0ms 秒开，绝不自动换错源
+                  已下载 {cachedTracks.length} 首 · 占用{' '}
+                  {(cachedTotalBytes / (1024 * 1024)).toFixed(1)} MB · 播放 0ms 秒开，绝不自动换错源（可在设置中心导出到系统 Music 目录）
                 </p>
               </div>
 
@@ -576,14 +578,25 @@ export function LibraryPage() {
                         </p>
                       </div>
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`删除 ${item.title} 离线缓存`}
-                      onClick={() => void removeCachedTrack(item.trackId)}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/45 transition hover:bg-rose-500/15 hover:text-rose-300"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        title="导出到手机 Music/Linse 公共目录"
+                        aria-label={`导出 ${item.title} 到系统音乐目录`}
+                        onClick={() => void exportCachedTrackToMusic(item.trackId)}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/55 transition hover:bg-cyan-400/15 hover:text-cyan-200"
+                      >
+                        <FolderOutput className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`删除 ${item.title} 本地下载`}
+                        onClick={() => void removeCachedTrack(item.trackId)}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-white/45 transition hover:bg-rose-500/15 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}

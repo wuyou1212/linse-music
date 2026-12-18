@@ -37,6 +37,7 @@ import {
 import { importSheetViaMusicFree } from '@/services/plugins/musicFreeRuntime';
 import { fetchDiscoverTracksBySource } from '@/services/sources/sourceDiscoverFeed';
 import { convertNativeFileSrc, isNativeApp, LinseNative } from '@/services/httpBridge';
+import { prefetchBiliRuntime } from '@/services/sources/bilibiliSource';
 import type {
   AppSettings,
   CachedTrackEntry,
@@ -236,10 +237,12 @@ interface LinseStore {
   localTracks: MusicTrack[];
   cachedTracks: CachedTrackEntry[];
   cachedTotalBytes: number;
+  cachedStorageDir: string;
   cachingTrackIds: Record<string, number>;
   findCachedTrack: (track: MusicTrack) => CachedTrackEntry | null;
   refreshCachedTracks: () => Promise<void>;
   cacheTrackToLocal: (track: MusicTrack, explicitStream?: StreamResolution) => Promise<void>;
+  exportCachedTrackToMusic: (trackId: string) => Promise<void>;
   removeCachedTrack: (trackId: string) => Promise<void>;
   clearAllCachedTracks: () => Promise<void>;
   isFavorite: (trackId: string) => boolean;
@@ -983,6 +986,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
   localTracks: [],
   cachedTracks: [],
   cachedTotalBytes: 0,
+  cachedStorageDir: 'Music/LinseOffline',
   cachingTrackIds: {},
 
   findCachedTrack: (track) => matchCachedEntry(getState().cachedTracks, track),
@@ -1017,7 +1021,11 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
             lyrics: parsedLyrics,
           };
         });
-        setState({ cachedTracks: entries, cachedTotalBytes: res.totalBytes || 0 });
+        setState({
+          cachedTracks: entries,
+          cachedTotalBytes: res.totalBytes || 0,
+          cachedStorageDir: res.storageDir || 'Android/data/com.linse.music/files/Music/LinseOffline',
+        });
       } catch {
         // ignore
       }
@@ -1037,12 +1045,12 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
   cacheTrackToLocal: async (track, explicitStream) => {
     const st = getState();
     if (st.cachingTrackIds[track.id] !== undefined) {
-      toast.info(`正在缓存《${track.title}》中...`);
+      toast.info(`正在下载《${track.title}》到本地...`);
       return;
     }
     const already = matchCachedEntry(st.cachedTracks, track);
     if (already) {
-      toast.success(`《${track.title}》已离线缓存在本地，无网也可直接听`);
+      toast.success(`《${track.title}》已下载到本地，无网也能直接听`);
       return;
     }
 
@@ -1108,9 +1116,9 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
 
         await getState().refreshCachedTracks();
         schedulePreloadNextTrack(playRequestSerial, 300);
-        toast.success(`已缓存《${track.title}》到本地，无网也能秒开直听`);
+        toast.success(`已下载《${track.title}》到本地，无网也能秒开直听`);
       } else {
-        // 浏览器端预览：保存离线缓存索引记录便于界面联调体验
+        // 浏览器端预览：保存离线下载索引记录便于界面联调体验
         const webEntry: CachedTrackEntry = {
           trackId: track.id,
           title: track.title,
@@ -1130,10 +1138,10 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
         const total = nextList.reduce((acc, item) => acc + (item.sizeBytes || 0), 0);
         setState({ cachedTracks: nextList, cachedTotalBytes: total });
         await set('linse_web_cached_tracks_v1', nextList);
-        toast.success(`已加入本地缓存清单《${track.title}》（手机真机将真实落盘离线音频）`);
+        toast.success(`已加入本地下载清单《${track.title}》（手机真机将真实保存音频到本地）`);
       }
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : '缓存到本地失败');
+      toast.error(err instanceof Error ? err.message : '下载到本地失败');
     } finally {
       if (progressTimer !== null) window.clearInterval(progressTimer);
       setState((prev) => {
@@ -1141,6 +1149,19 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
         delete next[track.id];
         return { cachingTrackIds: next };
       });
+    }
+  },
+
+  exportCachedTrackToMusic: async (trackId) => {
+    if (!isNativeApp()) {
+      toast.info('请在手机端使用，将直接导出到系统 Music/Linse 文件夹');
+      return;
+    }
+    try {
+      const res = await LinseNative.exportCachedTrackToPublicMusic({ trackId });
+      toast.success(`已导出到手机系统目录：${res.exportedPath}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '导出到系统音乐目录失败');
     }
   },
 
@@ -1154,7 +1175,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
       setState({ cachedTracks: nextList, cachedTotalBytes: total });
       await set('linse_web_cached_tracks_v1', nextList);
     }
-    toast.info('已删除该首本地离线缓存');
+    toast.info('已删除该首本地已下载歌曲');
   },
 
   clearAllCachedTracks: async () => {
@@ -1164,7 +1185,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
       await set('linse_web_cached_tracks_v1', []);
     }
     setState({ cachedTracks: [], cachedTotalBytes: 0 });
-    toast.success('已清空全部离线缓存音频');
+    toast.success('已清空全部本地已下载歌曲');
   },
 
   isFavorite: (trackId) => getState().favorites.some((t) => t.id === trackId),
@@ -1621,6 +1642,7 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
       });
     });
 
+    prefetchBiliRuntime();
     void getState().refreshCachedTracks();
     void getState().refreshDiscover(effectiveSourceId);
   },

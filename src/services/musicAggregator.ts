@@ -47,16 +47,25 @@ function isSourceCooling(sourceKey: string): boolean {
   return false;
 }
 
-function markSourceResult(sourceKey: string, ok: boolean): void {
+function markSourceResult(sourceKey: string, ok: boolean, pluginId?: string): void {
+  const keys = pluginId ? [sourceKey, `plugin:${pluginId}`] : [sourceKey];
   if (ok) {
-    SOURCE_HEALTH.delete(sourceKey);
+    for (const k of keys) SOURCE_HEALTH.delete(k);
     return;
   }
-  const prev = SOURCE_HEALTH.get(sourceKey) || { failCount: 0, cooldownUntil: 0 };
-  const failCount = prev.failCount + 1;
-  // 连续失败 2 次自动冷却 2.5 分钟，跳过慢节点/宕机源，极大缩短起播等待时间
-  const cooldownUntil = failCount >= 2 ? Date.now() + 150_000 : 0;
-  SOURCE_HEALTH.set(sourceKey, { failCount, cooldownUntil });
+  for (const k of keys) {
+    const prev = SOURCE_HEALTH.get(k) || { failCount: 0, cooldownUntil: 0 };
+    const failCount = prev.failCount + 1;
+    // 连续失败 2 次自动冷却 5 分钟，整包跳过已宕机的第三方源（如失联域名），避免每首歌都白等超时！
+    const cooldownUntil = failCount >= 2 ? Date.now() + 300_000 : 0;
+    SOURCE_HEALTH.set(k, { failCount, cooldownUntil });
+  }
+}
+
+function isPluginOrRouteCooling(sourceKey: string, pluginId?: string): boolean {
+  if (isSourceCooling(sourceKey)) return true;
+  if (pluginId && isSourceCooling(`plugin:${pluginId}`)) return true;
+  return false;
 }
 
 /** 并发竞速：返回第一个非 null 结果；全部失败则返回 null（零无谓等待！） */
@@ -92,7 +101,8 @@ async function raceFirstValid<T>(tasks: Array<Promise<T | null>>): Promise<T | n
 
 // ==================== 严格同曲指纹校验引擎（杜绝自动换源换到同名不同歌手或翻唱/DJ！） ====================
 const VARIANT_POLLUTION_RE =
-  /dj|慢摇|串烧|伴奏|消音|纯音乐|翻唱|cover|钢琴版|吉他弹唱|吉他版|笛子|古筝|二胡|唢呐|变速|0\.8x|1\.2x|1\.5x|升调|降调|鬼畜|教学|教程|试听|片段|铃声|高潮版|朗诵|bgm|合集|歌单|电台|演唱会|饭拍|reaction|解说|卡点/i;
+  /dj版|dj\b|慢摇|串烧|伴奏|消音|纯音乐|翻唱|cover|钢琴版|吉他弹唱|吉他版|笛子|古筝|二胡|唢呐|变速|0\.8x|1\.2x|1\.5x|升调|降调|鬼畜|教学|教程|试听|片段|铃声|高潮版|朗诵|合集|歌单|电台|饭拍|reaction|解说|卡点|人声版|清唱/i;
+const QUALITY_BONUS_RE = /原唱|官方|mv|audio|无损|hi-?res|flac|纯享|动态歌词|lyrics/i;
 
 function stripBrackets(s: string): string {
   return s
@@ -116,13 +126,31 @@ function extractCoreTitle(raw: string): string {
 function splitArtistTokens(raw: string): string[] {
   if (!raw) return [];
   const cleaned = raw
-    .replace(/未知艺人|未知歌手|本地音乐|本地音频|群星|various artists|va/gi, '')
+    .replace(/未知艺人|未知歌手|本地音乐|本地音频|群星|various artists|\bva\b/gi, '')
     .trim();
   if (!cleaned) return [];
-  return cleaned
-    .split(/[\/、,&，;；+×xX]|feat\.?|ft\./i)
-    .map((p) => normalizeMatchToken(stripBrackets(p)))
-    .filter((p) => p.length >= 1);
+  const rawParts = cleaned
+    .split(/[\/、,&，;；+×]|feat\.?|ft\./i)
+    .flatMap((seg) => {
+      // 同时拆分如 "G.E.M. 邓紫棋" / "周杰伦 (Jay Chou)" 中的中英文别名
+      const inner: string[] = [seg];
+      const bracketMatches = seg.match(/\(([^)]+)\)|（([^）]+)）/g);
+      if (bracketMatches) {
+        for (const bm of bracketMatches) inner.push(bm.replace(/[()（）]/g, ''));
+      }
+      const spaceParts = stripBrackets(seg).split(/\s+/).filter((w) => w.length >= 2);
+      if (spaceParts.length >= 2 && spaceParts.length <= 3) {
+        inner.push(...spaceParts);
+      }
+      return inner;
+    });
+  return Array.from(
+    new Set(
+      rawParts
+        .map((p) => normalizeMatchToken(stripBrackets(p)))
+        .filter((p) => p.length >= 1),
+    ),
+  );
 }
 
 function charOverlapRatio(a: string, b: string): number {
@@ -199,7 +227,7 @@ export function scoreStrictTrackMatch(
     artistScore = 20;
   }
 
-  // 3. 版本污染严格隔离（原曲不是 DJ/翻唱/伴奏/Live 时，直接踢掉污染版本）
+  // 3. 版本污染严格隔离（原曲不是 DJ/翻唱/伴奏 时，直接踢掉污染版本；原唱/无损/官方 MV 给加分）
   const targetHasPollution = VARIANT_POLLUTION_RE.test(target.title);
   const candHasPollution = VARIANT_POLLUTION_RE.test(candidate.title);
   if (!targetHasPollution && candHasPollution) {
@@ -208,7 +236,10 @@ export function scoreStrictTrackMatch(
   const targetIsLive = /\blive\b|现场/i.test(target.title);
   const candIsLive = /\blive\b|现场/i.test(candidate.title);
   if (!targetIsLive && candIsLive) {
-    titleScore -= 22;
+    titleScore -= 14;
+  }
+  if (isBilibili && QUALITY_BONUS_RE.test(candidate.title)) {
+    titleScore += 8;
   }
 
   // 4. 时长硬核窗口（杜绝 30s 试听片段或 10 分钟串烧）
@@ -220,13 +251,13 @@ export function scoreStrictTrackMatch(
   }
   if (targetDur > 40 && candDur > 0) {
     const diff = Math.abs(candDur - targetDur);
-    const maxAllowed = Math.max(26, targetDur * 0.22);
+    const maxAllowed = Math.max(32, targetDur * 0.25);
     if (diff > maxAllowed) {
       return -1000;
     }
-    if (diff <= 5) durScore = 18;
-    else if (diff <= 12) durScore = 12;
-    else durScore = 4;
+    if (diff <= 6) durScore = 18;
+    else if (diff <= 15) durScore = 12;
+    else durScore = 5;
   } else if (isBilibili && candDur > 480 && targetDur === 0) {
     // 无目标时长时 B站拒绝超过 8 分钟的合集视频
     return -1000;
@@ -462,15 +493,20 @@ export async function resolveOpenFallbackStream(
   if (track.platform !== 'bilibili') {
     try {
       const biliList = await searchBilibiliTracks(fallbackQuery, 1);
-      const strictList = pickStrictMatchingCandidates(track, biliList, true, 72);
-      for (const candidate of strictList.slice(0, 2)) {
-        const biliRes = await resolveBilibiliAudioUrl(candidate, preferredQuality);
-        if (biliRes) {
-          return {
-            ...biliRes,
-            resolvedBy: `${reasonPrefix} · Bilibili 同曲原声`,
-          };
-        }
+      const strictList = pickStrictMatchingCandidates(track, biliList, true, 66);
+      if (strictList.length > 0) {
+        // 前 2 条最高分同曲候选并发解析，谁快用谁
+        const won = await raceFirstValid(
+          strictList.slice(0, 2).map(async (candidate) => {
+            const biliRes = await resolveBilibiliAudioUrl(candidate, preferredQuality);
+            if (!biliRes) return null;
+            return {
+              ...biliRes,
+              resolvedBy: `${reasonPrefix} · Bilibili 同曲原声`,
+            } as StreamResolution;
+          }),
+        );
+        if (won) return won;
       }
     } catch {
       // ignore
@@ -661,51 +697,9 @@ export async function resolvePlayableStream(params: {
     .filter((p) => p.enabled && p.status === 'ready')
     .sort((a, b) => a.priority - b.priority);
 
-  // 2. MusicFree 插件来源曲目（优先直调本插件）
   const directMf = enabledPlugins.find(
     (p) => p.format === 'musicfree' && p.id === (forcePluginId || track.sourceId),
   );
-  if (directMf && ensureMusicFreeLoaded(directMf)) {
-    const mfHealthKey = `mf:${directMf.id}`;
-    if (forcePluginId || !isSourceCooling(mfHealthKey)) {
-      const mfRes = await resolveMusicFreeUrl(directMf.id, directMf.name, track, preferredQuality);
-      markSourceResult(mfHealthKey, Boolean(mfRes));
-      if (mfRes) {
-        return cacheAndReturn(mfRes);
-      }
-    }
-  }
-
-  // 3. 个人已授权网易云音乐 / QQ 音乐账号直连解析
-  if (!forcePluginId) {
-    if (track.platform === 'wy' && neteaseAccount?.connected && neteaseAccount.cookie) {
-      const wyDirect = await resolveNeteaseDirectStream(
-        track.rawId,
-        neteaseAccount.cookie,
-        preferredQuality,
-      );
-      if (wyDirect) return cacheAndReturn(wyDirect);
-    }
-    if (track.platform === 'tx' && qqAccount?.connected && qqAccount.cookie) {
-      const lxInfo = (track.extra?.lxMusicInfo as Record<string, unknown> | undefined) || {};
-      const strMediaMid = String(lxInfo.strMediaMid || track.rawId);
-      const qqDirect = await resolveQQDirectStream(
-        track.rawId,
-        strMediaMid,
-        qqAccount.cookie,
-        preferredQuality,
-      );
-      if (qqDirect) return cacheAndReturn(qqDirect);
-    }
-  }
-
-  // 4. Bilibili 音频流
-  if ((track.platform === 'bilibili' || track.platform === 'bili') && !forcePluginId) {
-    const biliRes = await resolveBilibiliAudioUrl(track, preferredQuality);
-    if (biliRes) return cacheAndReturn(biliRes);
-  }
-
-  // 5. LX / 青听平台曲目（并发竞速所有支持该平台的已装 LX 插件，谁快用谁！）
   const lxPlatform = String(track.extra?.lxPlatform || track.platform).toLowerCase();
   const lxMusicInfo = (track.extra?.lxMusicInfo as Record<string, unknown> | undefined) || {
     songmid: track.rawId,
@@ -715,46 +709,18 @@ export async function resolvePlayableStream(params: {
     albumName: track.album,
     source: lxPlatform,
   };
-
   const candidateLxPlugins = enabledPlugins.filter((p) => {
     if (p.format !== 'lx') return false;
     if (forcePluginId && p.id !== forcePluginId) return false;
     return p.platforms.map((x) => x.toLowerCase()).includes(lxPlatform);
   });
 
-  if (candidateLxPlugins.length > 0) {
-    const healthyLx = forcePluginId
-      ? candidateLxPlugins
-      : candidateLxPlugins.filter((p) => !isSourceCooling(`lx:${p.id}:${lxPlatform}`));
-    const toTryLx = healthyLx.length > 0 ? healthyLx : candidateLxPlugins;
-
-    const primaryLxRes = await raceFirstValid(
-      toTryLx.map(async (lxPlugin) => {
-        const hk = `lx:${lxPlugin.id}:${lxPlatform}`;
-        if (!(await ensureLxLoaded(lxPlugin))) return null;
-        const resolved = await resolveLxMusicUrl(
-          lxPlugin.id,
-          lxPlatform,
-          lxMusicInfo,
-          preferredQuality,
-        );
-        markSourceResult(hk, Boolean(resolved));
-        if (!resolved) return null;
-        return {
-          url: resolved.url,
-          quality: resolved.quality,
-          resolvedBy: `${lxPlugin.name} · ${lxPlatform.toUpperCase()}`,
-        } as StreamResolution;
-      }),
-    );
-    if (primaryLxRes) return cacheAndReturn(primaryLxRes);
-  }
-
-  // 6. 高精准并发自动换源（严格校验歌名 + 歌手 + 时长 + 过滤翻唱/DJ，并多源并发竞速提速 5 倍！）
-  if (autoFallback) {
+  // 构建「精准同曲兜底通道」（支持并发竞速：健康插件 + 精准同曲 Bilibili 原声）
+  const runStrictFallback = async (): Promise<StreamResolution | null> => {
     const cleanTitle = stripBrackets(track.title).trim() || track.title;
     const cleanArtist = track.artist.replace(/未知艺人|未知曲目|本地音乐|本地音频/g, '').trim();
     const fallbackQuery = `${cleanTitle} ${cleanArtist}`.trim();
+    if (!fallbackQuery) return null;
 
     const raceTasks: Array<Promise<StreamResolution | null>> = [];
 
@@ -763,7 +729,7 @@ export async function resolvePlayableStream(params: {
       (p) => p.format === 'musicfree' && p.id !== directMf?.id,
     )) {
       const hk = `mf:${mf.id}`;
-      if (isSourceCooling(hk) || !ensureMusicFreeLoaded(mf)) continue;
+      if (isPluginOrRouteCooling(hk, mf.id) || !ensureMusicFreeLoaded(mf)) continue;
       raceTasks.push(
         (async () => {
           try {
@@ -772,19 +738,19 @@ export async function resolvePlayableStream(params: {
             const best = strictMatched[0];
             if (!best) return null;
             const mfRes = await resolveMusicFreeUrl(mf.id, mf.name, best, preferredQuality);
-            markSourceResult(hk, Boolean(mfRes));
+            markSourceResult(hk, Boolean(mfRes), mf.id);
             if (mfRes) {
               return { ...mfRes, resolvedBy: `精准换源 · ${mf.name}` };
             }
           } catch {
-            markSourceResult(hk, false);
+            markSourceResult(hk, false, mf.id);
           }
           return null;
         })(),
       );
     }
 
-    // 6b. 并发竞速：其他 LX 平台（kw / tx / wy / kg，按平台去重并行竞速，每条必须通过严格同曲校验！）
+    // 6b. 并发竞速：其他健康的 LX 平台（严格跳过已整包熔断的失联 LX 脚本！）
     const altPlatforms = ['kw', 'tx', 'wy', 'kg', 'mg'].filter((c) => c !== lxPlatform);
     const seenAltPlat = new Set<string>();
     for (const altCode of altPlatforms) {
@@ -793,7 +759,7 @@ export async function resolvePlayableStream(params: {
         (p) =>
           p.format === 'lx' &&
           p.platforms.map((x) => x.toLowerCase()).includes(altCode) &&
-          !isSourceCooling(`lx:${p.id}:${altCode}`),
+          !isPluginOrRouteCooling(`lx:${p.id}:${altCode}`, p.id),
       );
       if (!lxPlugin) continue;
       seenAltPlat.add(altCode);
@@ -817,7 +783,7 @@ export async function resolvePlayableStream(params: {
               best.extra.lxMusicInfo as Record<string, unknown>,
               preferredQuality,
             );
-            markSourceResult(hk, Boolean(resolved));
+            markSourceResult(hk, Boolean(resolved), lxPlugin.id);
             if (resolved) {
               return {
                 url: resolved.url,
@@ -826,24 +792,146 @@ export async function resolvePlayableStream(params: {
               };
             }
           } catch {
-            markSourceResult(hk, false);
+            markSourceResult(hk, false, lxPlugin.id);
           }
           return null;
         })(),
       );
     }
 
-    const firstStrictWin = await raceFirstValid(raceTasks);
-    if (firstStrictWin) return cacheAndReturn(firstStrictWin);
+    // 6c. 当没有其他健康音乐插件、或所有插件都可能慢时，把严格同曲 Bilibili 原声一起纳入竞速（不再串行干等！）
+    raceTasks.push(resolveOpenFallbackStream(track, preferredQuality, '精准换源'));
 
-    // 6c. 最终兜底：严格同曲校验的 Bilibili 原声音轨（拒绝翻唱/DJ/不同歌手同名曲）
-    const openFallback = await resolveOpenFallbackStream(track, preferredQuality, '精准换源');
-    if (openFallback) return cacheAndReturn(openFallback);
+    return raceFirstValid(raceTasks);
+  };
+
+  // ==================== 极速对冲起播调度（Staggered Hedging） ====================
+  // 主源先跑；若主源已熔断则 0ms 直接走精准换源；若主源超过 1100ms 仍无响应，后台提前并发热启精准兜底，
+  // 只要主源成功就优先用主源，主源一旦超时立刻 0ms 接管兜底开声，彻底消除「点好久才播放」！
+  const primaryTask = (async (): Promise<StreamResolution | null> => {
+    // 2. MusicFree 插件来源曲目
+    if (directMf && ensureMusicFreeLoaded(directMf)) {
+      const mfHealthKey = `mf:${directMf.id}`;
+      if (forcePluginId || !isPluginOrRouteCooling(mfHealthKey, directMf.id)) {
+        const mfRes = await resolveMusicFreeUrl(directMf.id, directMf.name, track, preferredQuality);
+        markSourceResult(mfHealthKey, Boolean(mfRes), directMf.id);
+        if (mfRes) return mfRes;
+      }
+    }
+
+    // 3. 个人已授权网易云音乐 / QQ 音乐账号直连解析
+    if (!forcePluginId) {
+      if (track.platform === 'wy' && neteaseAccount?.connected && neteaseAccount.cookie) {
+        const wyDirect = await resolveNeteaseDirectStream(
+          track.rawId,
+          neteaseAccount.cookie,
+          preferredQuality,
+        );
+        if (wyDirect) return wyDirect;
+      }
+      if (track.platform === 'tx' && qqAccount?.connected && qqAccount.cookie) {
+        const lxInfo = (track.extra?.lxMusicInfo as Record<string, unknown> | undefined) || {};
+        const strMediaMid = String(lxInfo.strMediaMid || track.rawId);
+        const qqDirect = await resolveQQDirectStream(
+          track.rawId,
+          strMediaMid,
+          qqAccount.cookie,
+          preferredQuality,
+        );
+        if (qqDirect) return qqDirect;
+      }
+    }
+
+    // 4. Bilibili 音频流
+    if ((track.platform === 'bilibili' || track.platform === 'bili') && !forcePluginId) {
+      const biliRes = await resolveBilibiliAudioUrl(track, preferredQuality);
+      if (biliRes) return biliRes;
+    }
+
+    // 5. 健康 LX 插件并发竞速（自动整包跳过已失联熔断的插件，不再白等 4~8 秒！）
+    if (candidateLxPlugins.length > 0) {
+      const healthyLx = forcePluginId
+        ? candidateLxPlugins
+        : candidateLxPlugins.filter((p) => !isPluginOrRouteCooling(`lx:${p.id}:${lxPlatform}`, p.id));
+
+      if (healthyLx.length > 0) {
+        const primaryLxRes = await raceFirstValid(
+          healthyLx.map(async (lxPlugin) => {
+            const hk = `lx:${lxPlugin.id}:${lxPlatform}`;
+            if (!(await ensureLxLoaded(lxPlugin))) return null;
+            const resolved = await resolveLxMusicUrl(
+              lxPlugin.id,
+              lxPlatform,
+              lxMusicInfo,
+              preferredQuality,
+            );
+            markSourceResult(hk, Boolean(resolved), lxPlugin.id);
+            if (!resolved) return null;
+            return {
+              url: resolved.url,
+              quality: resolved.quality,
+              resolvedBy: `${lxPlugin.name} · ${lxPlatform.toUpperCase()}`,
+            } as StreamResolution;
+          }),
+        );
+        if (primaryLxRes) return primaryLxRes;
+      }
+    }
+
+    return null;
+  })();
+
+  if (!autoFallback || forcePluginId) {
+    const directOnly = await primaryTask;
+    if (directOnly) return cacheAndReturn(directOnly);
+  } else {
+    // 1.1 秒后若主源还没回音，悄悄并行启动精准换源预热，谁先拿到有效流立即起播！
+    let hedgeStarted = false;
+    let hedgePromise: Promise<StreamResolution | null> | null = null;
+    const startHedge = () => {
+      if (!hedgeStarted) {
+        hedgeStarted = true;
+        hedgePromise = runStrictFallback();
+      }
+      return hedgePromise!;
+    };
+
+    const hedgedResult = await new Promise<StreamResolution | null>((resolve) => {
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return;
+        void startHedge().then((fb) => {
+          if (!done && fb) {
+            done = true;
+            resolve(fb);
+          }
+        });
+      }, 1100);
+
+      void primaryTask.then((prim) => {
+        clearTimeout(timer);
+        if (done) return;
+        if (prim) {
+          done = true;
+          resolve(prim);
+          return;
+        }
+        // 主源已失败/跳过：立刻等待（或启动）精准换源结果
+        void startHedge().then((fb) => {
+          if (!done) {
+            done = true;
+            resolve(fb);
+          }
+        });
+      });
+    });
+
+    if (hedgedResult) return cacheAndReturn(hedgedResult);
   }
 
   throw new Error(
     enabledPlugins.length === 0
-      ? '当前尚未导入任何可用音源，请前往「设置」导入 MusicFree / LX / 青听音源'
-      : `暂未匹配到《${track.title}》的同歌手准确可播源，请点播放页「切歌源」手动挑选并缓存到本地`,
+      ? '当前尚未导入任何可用音源，请前往「设置」导入可用音源或开启自动换源'
+      : `暂未匹配到《${track.title}》的同歌手准确可播源，请点播放页「切歌源」手动挑选并下载到本地`,
   );
 }

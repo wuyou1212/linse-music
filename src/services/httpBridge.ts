@@ -97,7 +97,11 @@ export interface LinseNativePluginInterface {
   listCachedTracks(): Promise<{
     tracks: NativeCachedTrack[];
     totalBytes: number;
+    storageDir?: string;
   }>;
+  exportCachedTrackToPublicMusic(options: {
+    trackId: string;
+  }): Promise<{ exportedPath: string }>;
   removeCachedTrack(options: { trackId: string }): Promise<void>;
   clearAllCachedTracks(): Promise<void>;
   updateLiveLyric(options: { lyric: string }): Promise<void>;

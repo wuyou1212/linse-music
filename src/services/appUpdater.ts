@@ -1,8 +1,8 @@
 import { httpRequest } from '@/services/httpBridge';
 
 /** 当前客户端内置版本号（与 android/app/build.gradle 保持同步） */
-export const APP_VERSION = '2.9.0';
-export const APP_VERSION_CODE = 11;
+export const APP_VERSION = '3.0.0';
+export const APP_VERSION_CODE = 12;
 
 /** 默认绑定云端 GitHub 仓库（与「图书馆」wuyou1212/library 同款自动发版方案） */
 export const DEFAULT_GITHUB_REPO = 'wuyou1212/linse-music';
@@ -15,12 +15,13 @@ export interface ChinaMirrorOption {
   prefix: string;
 }
 
-/** 内置多条国内实测可用的 GitHub 加速代理节点（自动按顺序回退，无需代理即可快速查更与下载） */
+/** 内置 2026 国内实测全绿高速加速节点（淘汰失效/劫持节点，EdgeOne / 香港直连 / CDN 多线并发竞速） */
 export const CHINA_GITHUB_MIRRORS: ChinaMirrorOption[] = [
-  { id: 'ghproxy_com', label: '国内加速 1（gh-proxy.com）', prefix: 'https://gh-proxy.com/' },
-  { id: 'ghproxy_net', label: '国内加速 2（gh-proxy.net）', prefix: 'https://gh-proxy.net/' },
-  { id: 'ghproxy_v6', label: '国内加速 3（v6.gh-proxy.com）', prefix: 'https://v6.gh-proxy.com/' },
-  { id: 'ghfast', label: '国内加速 4（ghfast.top）', prefix: 'https://ghfast.top/' },
+  { id: 'edgeone_org', label: '国内极速 1（EdgeOne 边缘）', prefix: 'https://edgeone.gh-proxy.org/' },
+  { id: 'hk_org', label: '国内极速 2（香港直连）', prefix: 'https://hk.gh-proxy.org/' },
+  { id: 'cdn_org', label: '国内极速 3（CDN 节点）', prefix: 'https://cdn.gh-proxy.org/' },
+  { id: 'ghproxy_org', label: '国内极速 4（gh-proxy.org）', prefix: 'https://gh-proxy.org/' },
+  { id: 'ghproxy_com', label: '备用加速（gh-proxy.com）', prefix: 'https://gh-proxy.com/' },
   { id: 'direct', label: 'GitHub 直连', prefix: '' },
 ];
 
@@ -49,28 +50,30 @@ export interface UpdateCheckResult {
   sourceUsed: string;
 }
 
-const UPDATE_CONFIG_KEY = 'linse_china_update_config_v2';
+const UPDATE_CONFIG_KEY = 'linse_china_update_config_v3';
 
 export const DEFAULT_UPDATE_CONFIG: UpdateConfig = {
   channel: 'github_cn',
   githubRepo: DEFAULT_GITHUB_REPO,
   giteeRepo: '',
-  mirrorId: 'ghproxy_com',
+  mirrorId: 'edgeone_org',
   customManifestUrl: '',
   autoCheckOnLaunch: true,
 };
 
 export function loadUpdateConfig(): UpdateConfig {
   try {
-    const raw = localStorage.getItem(UPDATE_CONFIG_KEY);
+    const raw =
+      localStorage.getItem(UPDATE_CONFIG_KEY) ||
+      localStorage.getItem('linse_china_update_config_v2');
     if (!raw) return { ...DEFAULT_UPDATE_CONFIG };
     const parsed = JSON.parse(raw) as Partial<UpdateConfig>;
     const merged: UpdateConfig = { ...DEFAULT_UPDATE_CONFIG, ...parsed };
     if (!merged.githubRepo?.trim()) {
       merged.githubRepo = DEFAULT_GITHUB_REPO;
     }
-    if (!CHINA_GITHUB_MIRRORS.some((m) => m.id === merged.mirrorId)) {
-      merged.mirrorId = 'ghproxy_com';
+    if (!CHINA_GITHUB_MIRRORS.some((m) => m.id === merged.mirrorId) || merged.mirrorId === 'ghproxy_com') {
+      merged.mirrorId = 'edgeone_org';
     }
     return merged;
   } catch {
@@ -278,14 +281,67 @@ function parseManifestOrReleasePayload(
   return null;
 }
 
+/** 并发竞速拉取首个合法更新清单（任一国内节点在 1~2 秒返回合法 JSON 立即胜出，告别逐条死等！） */
+async function raceManifestCandidates(
+  candidates: Array<{ url: string; label: string }>,
+  preferredMirrorId: string,
+  timeoutMs = 6500,
+): Promise<{ result: UpdateCheckResult | null; lastError: string }> {
+  if (candidates.length === 0) return { result: null, lastError: '' };
+  return new Promise((resolve) => {
+    let remaining = candidates.length;
+    let settled = false;
+    let lastError = '连接超时';
+
+    for (const c of candidates) {
+      void httpRequest({
+        url: c.url,
+        method: 'GET',
+        headers: {
+          Accept: 'application/json, text/plain, */*',
+          'User-Agent': `LinseMusic-Android/${APP_VERSION}`,
+        },
+        timeout: timeoutMs,
+      })
+        .then((resp) => {
+          if (settled) return;
+          if (resp.status >= 200 && resp.status < 300) {
+            const parsed = parseManifestOrReleasePayload(resp.body, preferredMirrorId, c.label);
+            if (parsed) {
+              settled = true;
+              resolve({ result: parsed, lastError: '' });
+              return;
+            }
+            lastError = '节点返回非清单页面';
+          } else {
+            lastError = `HTTP ${resp.status}`;
+          }
+          remaining -= 1;
+          if (remaining <= 0 && !settled) {
+            settled = true;
+            resolve({ result: null, lastError });
+          }
+        })
+        .catch((err: unknown) => {
+          if (settled) return;
+          lastError = err instanceof Error ? err.message : '网络超时';
+          remaining -= 1;
+          if (remaining <= 0 && !settled) {
+            settled = true;
+            resolve({ result: null, lastError });
+          }
+        });
+    }
+  });
+}
+
 /**
- * 统一国内检查更新引擎（与「图书馆」AppUpdateEngine 同源架构）：
- * - 默认走 GitHub Releases（wuyou1212/linse-music），依次探测 update_manifest.json（Releases + main 分支）与 Releases API
- * - 内置多条国内高速代理自动回退（gh-proxy.com / gh-proxy.net / v6.gh-proxy.com / ghfast.top / 直连），国内无代理直达
- * - 同时保留 Gitee 直连与自定义国内 JSON 清单作为可选扩展通道
+ * 统一国内检查更新引擎（多线并发竞速，1~2 秒极速查更）：
+ * - 第一梯队同时并发请求 EdgeOne / 香港直连 / CDN / gh-proxy.org / Fastly jsDelivr / gh-proxy.com
+ * - 任一国内节点率先返回有效 JSON 立即展示更新，并附带全部 6 条高速下载节点自动故障转移
  */
 export async function checkChinaAppUpdate(cfg: UpdateConfig): Promise<UpdateCheckResult> {
-  // 1. GitHub Releases 云端直连 + 国内多镜像自动回退（默认主通道）
+  // 1. GitHub Releases 云端直连 + 国内多线路并发竞速（默认主通道）
   if (cfg.channel === 'github_cn') {
     const repo = (cfg.githubRepo || DEFAULT_GITHUB_REPO)
       .trim()
@@ -297,67 +353,42 @@ export async function checkChinaAppUpdate(cfg: UpdateConfig): Promise<UpdateChec
     }
 
     const latestReleaseManifest = `https://github.com/${repo}/releases/latest/download/update_manifest.json`;
-    const rollingTagManifest = `https://github.com/${repo}/releases/download/latest/update_manifest.json`;
     const rawMainManifest = `https://raw.githubusercontent.com/${repo}/main/update_manifest.json`;
+    const fastlyJsDelivr = `https://fastly.jsdelivr.net/gh/${repo}@main/update_manifest.json`;
+    const cdnJsDelivr = `https://cdn.jsdelivr.net/gh/${repo}@main/update_manifest.json`;
     const githubApiLatest = `https://api.github.com/repos/${repo}/releases/latest`;
 
     const mirrors = getOrderedMirrors(cfg.mirrorId);
-    const candidates: Array<{ url: string; label: string }> = [];
-    const seen = new Set<string>();
-    const pushCandidate = (url: string, label: string) => {
-      if (!seen.has(url)) {
-        seen.add(url);
-        candidates.push({ url, label });
-      }
-    };
+    const proxyMirrors = mirrors.filter((m) => Boolean(m.prefix));
 
-    // 优先通过国内加速代理拉取 Release 中的 update_manifest.json（不消耗 API 配额，速度最快）
-    for (const m of mirrors) {
-      const prefix = m.prefix;
-      const tag = prefix ? `GitHub 国内加速 (${m.id === 'direct' ? '直连' : new URL(prefix).hostname})` : 'GitHub 官方直连';
-      pushCandidate(`${prefix}${latestReleaseManifest}`, tag);
-    }
-    for (const m of mirrors) {
-      const prefix = m.prefix;
-      const tag = prefix ? `GitHub 滚动清单 (${new URL(prefix).hostname})` : 'GitHub 滚动清单直连';
-      pushCandidate(`${prefix}${rollingTagManifest}`, tag);
-    }
-    for (const m of mirrors) {
-      const prefix = m.prefix;
-      const tag = prefix ? `GitHub Raw 兜底 (${new URL(prefix).hostname})` : 'GitHub Raw 直连';
-      pushCandidate(`${prefix}${rawMainManifest}`, tag);
-    }
-    for (const m of mirrors) {
-      const prefix = m.prefix;
-      const tag = prefix ? `GitHub API 镜像 (${new URL(prefix).hostname})` : 'GitHub API 直连';
-      pushCandidate(`${prefix}${githubApiLatest}`, tag);
-    }
+    // 第一梯队（6 路国内高速节点并发竞速，通常 1~2 秒即完成！）
+    const wave1: Array<{ url: string; label: string }> = [
+      ...proxyMirrors.slice(0, 5).map((m) => ({
+        url: `${m.prefix}${latestReleaseManifest}`,
+        label: `国内极速 (${new URL(m.prefix).hostname})`,
+      })),
+      { url: fastlyJsDelivr, label: '国内 CDN (fastly.jsdelivr.net)' },
+    ];
 
-    let lastStatus = '';
-    for (const c of candidates) {
-      try {
-        const resp = await httpRequest({
-          url: c.url,
-          method: 'GET',
-          headers: {
-            Accept: 'application/json, text/plain, */*',
-            'User-Agent': `LinseMusic-Android/${APP_VERSION}`,
-          },
-          timeout: 7500,
-        });
-        if (resp.status >= 200 && resp.status < 300) {
-          const parsed = parseManifestOrReleasePayload(resp.body, cfg.mirrorId, c.label);
-          if (parsed) return parsed;
-        } else {
-          lastStatus = `HTTP ${resp.status}`;
-        }
-      } catch (err) {
-        lastStatus = err instanceof Error ? err.message : '连接超时';
-      }
-    }
+    const r1 = await raceManifestCandidates(wave1, cfg.mirrorId, 6500);
+    if (r1.result) return r1.result;
+
+    // 第二梯队（国内 CDN + Raw 镜像 + API 兜底并发竞速）
+    const wave2: Array<{ url: string; label: string }> = [
+      { url: cdnJsDelivr, label: '国内 CDN (cdn.jsdelivr.net)' },
+      ...proxyMirrors.slice(0, 3).map((m) => ({
+        url: `${m.prefix}${rawMainManifest}`,
+        label: `Raw 加速 (${new URL(m.prefix).hostname})`,
+      })),
+      { url: latestReleaseManifest, label: 'GitHub 官方直连' },
+      { url: githubApiLatest, label: 'GitHub API 直连' },
+    ];
+
+    const r2 = await raceManifestCandidates(wave2, cfg.mirrorId, 7500);
+    if (r2.result) return r2.result;
 
     throw new Error(
-      `暂未检测到 ${repo} 的云端发行版（${lastStatus || '请确认已创建 GitHub 仓库并推送发版'}）`,
+      `当前网络暂无法连接 ${repo} 更新通道（${r2.lastError || r1.lastError || '请切换 Wi-Fi/5G 后重试'}）`,
     );
   }
 

@@ -176,7 +176,7 @@ function createLxApi(
       }
     }
 
-    const timeout = typeof options.timeout === 'number' ? Math.min(options.timeout, 12000) : 9000;
+    const timeout = typeof options.timeout === 'number' ? Math.min(options.timeout, 6500) : 4500;
 
     void httpRequest({
       url,
@@ -477,7 +477,7 @@ export async function resolveLxMusicUrl(
           }),
         ),
         new Promise<null>((_, reject) =>
-          setTimeout(() => reject(new Error('LX_TIMEOUT')), 5500),
+          setTimeout(() => reject(new Error('LX_TIMEOUT')), 3800),
         ),
       ]);
 

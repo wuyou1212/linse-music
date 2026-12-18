@@ -17,6 +17,12 @@ const MIXIN_KEY_ENC_TAB = [
 
 let cachedWbi: { mixinKey: string; fetchedAt: number } | null = null;
 let cachedBuvidCookie = '';
+const cidCache = new Map<string, number>();
+
+/** 应用启动后后台预热 Bilibili 鉴权参数，点歌时立省 2 次网络往返 */
+export function prefetchBiliRuntime(): void {
+  void ensureBuvidCookie().then(() => getWbiMixinKey()).catch(() => {});
+}
 
 function stripHtmlTags(raw: string): string {
   return raw
@@ -54,6 +60,7 @@ async function ensureBuvidCookie(): Promise<string> {
     const res = await httpRequest({
       url: 'https://api.bilibili.com/x/frontend/finger/spi',
       headers: BILI_HEADERS,
+      timeout: 4500,
     });
     const json = JSON.parse(res.body) as { data?: { b_3?: string; b_4?: string } };
     if (json?.data?.b_3) {
@@ -77,6 +84,7 @@ async function getWbiMixinKey(): Promise<string | null> {
     const res = await httpRequest({
       url: 'https://api.bilibili.com/x/web-interface/nav',
       headers: { ...BILI_HEADERS, Cookie: cookie },
+      timeout: 4500,
     });
     const json = JSON.parse(res.body) as {
       data?: { wbi_img?: { img_url?: string; sub_url?: string } };
@@ -114,10 +122,11 @@ function signWbiParams(params: Record<string, string | number>, mixinKey: string
 /** 搜索 Bilibili 音乐区 / 全站视频音频 */
 export async function searchBilibiliTracks(keyword: string, page = 1): Promise<MusicTrack[]> {
   const cookie = await ensureBuvidCookie();
-  const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=${page}&page_size=20&order=totalrank`;
+  const url = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}&page=${page}&page_size=14&order=totalrank`;
   const resp = await httpRequest({
     url,
     headers: { ...BILI_HEADERS, Cookie: cookie },
+    timeout: 5500,
   });
   const json = JSON.parse(resp.body) as {
     code?: number;
@@ -191,22 +200,30 @@ export async function resolveBilibiliAudioUrl(
   if (!bvid) return null;
   const cookie = await ensureBuvidCookie();
 
-  // 1. 获取 cid
-  let cid = Number(track.extra?.cid || 0);
-  if (!cid) {
-    const viewResp = await httpRequest({
-      url: `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
-      headers: { ...BILI_HEADERS, Cookie: cookie },
-    });
-    const viewJson = JSON.parse(viewResp.body) as {
-      data?: { cid?: number; pages?: Array<{ cid?: number }> };
-    };
-    cid = Number(viewJson?.data?.cid || viewJson?.data?.pages?.[0]?.cid || 0);
-  }
+  // 1. 并发获取 cid（带内存缓存）与 WBI 签名密钥，节省一次完整网络往返！
+  let cid = Number(track.extra?.cid || cidCache.get(bvid) || 0);
+  const fetchCidPromise = cid
+    ? Promise.resolve(cid)
+    : httpRequest({
+        url: `https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`,
+        headers: { ...BILI_HEADERS, Cookie: cookie },
+        timeout: 5000,
+      })
+        .then((viewResp) => {
+          const viewJson = JSON.parse(viewResp.body) as {
+            data?: { cid?: number; pages?: Array<{ cid?: number }> };
+          };
+          const resolvedCid = Number(viewJson?.data?.cid || viewJson?.data?.pages?.[0]?.cid || 0);
+          if (resolvedCid) cidCache.set(bvid, resolvedCid);
+          return resolvedCid;
+        })
+        .catch(() => 0);
+
+  const [resolvedCid, mixinKey] = await Promise.all([fetchCidPromise, getWbiMixinKey()]);
+  cid = resolvedCid;
   if (!cid) return null;
 
   // 2. 尝试 WBI 签名 DASH 接口，失败时回退普通接口
-  const mixinKey = await getWbiMixinKey();
   const urlsToTry: string[] = [];
   if (mixinKey) {
     const query = signWbiParams(
@@ -224,6 +241,7 @@ export async function resolveBilibiliAudioUrl(
       const resp = await httpRequest({
         url: apiUrl,
         headers: { ...BILI_HEADERS, Cookie: cookie },
+        timeout: 5500,
       });
       const json = JSON.parse(resp.body) as {
         code?: number;
