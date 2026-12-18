@@ -3,6 +3,7 @@ import {
   Cloud,
   FileAudio,
   FolderOpen,
+  HardDriveDownload,
   Heart,
   History,
   Import,
@@ -41,6 +42,10 @@ export function LibraryPage() {
   const playlists = useLinseStore((s) => s.playlists);
   const history = useLinseStore((s) => s.history);
   const localTracks = useLinseStore((s) => s.localTracks);
+  const cachedTracks = useLinseStore((s) => s.cachedTracks);
+  const cachedTotalBytes = useLinseStore((s) => s.cachedTotalBytes);
+  const removeCachedTrack = useLinseStore((s) => s.removeCachedTrack);
+  const clearAllCachedTracks = useLinseStore((s) => s.clearAllCachedTracks);
   const neteaseAccount = useLinseStore((s) => s.neteaseAccount);
   const qqAccount = useLinseStore((s) => s.qqAccount);
   const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
@@ -399,7 +404,7 @@ export function LibraryPage() {
               value: qqAccount?.connected ? qqAccount.playlists.length : '未接入',
               accent: 'text-emerald-300',
             },
-            { label: '本地无损音频', value: localTracks.length, accent: 'text-cyan-300' },
+            { label: '离线已缓存', value: cachedTracks.length, accent: 'text-emerald-300' },
           ].map((stat) => (
             <SpatialCard3D key={stat.label} maxTilt={10} className="p-4">
               <p className="text-[11px] text-white/55">{stat.label}</p>
@@ -417,6 +422,10 @@ export function LibraryPage() {
             <TabsTrigger value="favorites" className="gap-1.5 text-xs">
               <Heart className="h-3.5 w-3.5" />
               我喜欢 ({favorites.length})
+            </TabsTrigger>
+            <TabsTrigger value="cached" className="gap-1.5 text-xs">
+              <HardDriveDownload className="h-3.5 w-3.5 text-emerald-300" />
+              已缓存 ({cachedTracks.length})
             </TabsTrigger>
             <TabsTrigger value="netease" className="gap-1.5 text-xs">
               <Cloud className="h-3.5 w-3.5 text-rose-300" />
@@ -454,6 +463,131 @@ export function LibraryPage() {
             favorites.map((t, i) => (
               <TrackRow key={t.id} track={t} index={i} contextList={favorites} />
             ))
+          )}
+        </TabsContent>
+
+        <TabsContent value="cached" className="mt-4 space-y-4">
+          <SpatialCard3D maxTilt={6} className="p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="flex items-center gap-2 text-sm font-bold text-white">
+                  <HardDriveDownload className="h-4 w-4 text-emerald-300" />
+                  离线本地缓存歌曲（无网直听）
+                </p>
+                <p className="mt-0.5 text-xs text-white/55">
+                  已缓存 {cachedTracks.length} 首 · 占用{' '}
+                  {(cachedTotalBytes / (1024 * 1024)).toFixed(1)} MB · 播放时 0ms 秒开，绝不自动换错源
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {cachedTracks.length > 0 && (
+                  <>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        const offlinePlaylist: MusicTrack[] = cachedTracks.map((c) => ({
+                          id: c.trackId,
+                          rawId: c.trackId,
+                          sourceId: 'offline_cache',
+                          platform: 'local',
+                          sourceName: '本地离线缓存',
+                          title: c.title,
+                          artist: c.artist,
+                          album: c.album,
+                          durationSec: c.durationSec,
+                          artworkUrl: c.artworkUrl,
+                          directUrl: c.audioUri,
+                        }));
+                        void playTrack(offlinePlaylist[0], offlinePlaylist);
+                      }}
+                      className="btn-3d-tactile rounded-full bg-white text-xs font-semibold text-zinc-950 hover:bg-zinc-200"
+                    >
+                      <Play className="mr-1 h-3.5 w-3.5 fill-current" />
+                      播放全部离线曲
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void clearAllCachedTracks()}
+                      className="rounded-full text-xs text-white/55 hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      <Trash2 className="mr-1 h-3.5 w-3.5" />
+                      清空缓存
+                    </Button>
+                  </>
+                )}
+              </div>
+            </div>
+          </SpatialCard3D>
+
+          {cachedTracks.length === 0 ? (
+            <div className="glass-3d-card rounded-3xl p-10 text-center text-sm text-white/55">
+              <p>还没有手动缓存的离线歌曲</p>
+              <p className="mt-1.5 text-xs text-white/40">
+                在播放舞台顶部或任意歌曲右侧点「下载箭头」图标，即可把选准的歌永久存到本地，无网飞行模式直接畅听
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-1.5">
+              {cachedTracks.map((item, idx) => {
+                const offlinePlaylist: MusicTrack[] = cachedTracks.map((c) => ({
+                  id: c.trackId,
+                  rawId: c.trackId,
+                  sourceId: 'offline_cache',
+                  platform: 'local',
+                  sourceName: '本地离线缓存',
+                  title: c.title,
+                  artist: c.artist,
+                  album: c.album,
+                  durationSec: c.durationSec,
+                  artworkUrl: c.artworkUrl,
+                  directUrl: c.audioUri,
+                }));
+                const targetTrack = offlinePlaylist[idx];
+                const mbText =
+                  item.sizeBytes > 0 ? `${(item.sizeBytes / (1024 * 1024)).toFixed(1)} MB` : '';
+                return (
+                  <div
+                    key={item.trackId}
+                    className="flex items-center gap-3 rounded-2xl border border-emerald-400/18 bg-white/[0.03] px-3 py-2.5 transition hover:border-emerald-400/40 hover:bg-white/[0.06]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void playTrack(targetTrack, offlinePlaylist)}
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                    >
+                      <TrackArtwork
+                        src={item.artworkUrl}
+                        alt={item.title}
+                        className="h-12 w-12 shrink-0 rounded-xl ring-1 ring-white/15"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-semibold text-white">{item.title}</p>
+                          <Badge className="h-4 shrink-0 border border-emerald-400/35 bg-emerald-400/15 px-1.5 text-[9px] text-emerald-200">
+                            {item.quality.toUpperCase()}
+                          </Badge>
+                        </div>
+                        <p className="mt-0.5 truncate text-xs text-white/55">
+                          {item.artist}
+                          {mbText ? ` · ${mbText}` : ''}
+                          {item.sourceName ? ` · ${item.sourceName}` : ''}
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`删除 ${item.title} 离线缓存`}
+                      onClick={() => void removeCachedTrack(item.trackId)}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/45 transition hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </TabsContent>
 

@@ -101,6 +101,17 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onPause() {
+        super.onPause();
+        // 正在播放音乐退到后台时，尽量保持 WebView 定时器活跃以便继续预解析后续队列曲目
+        if (LinsePlaybackService.isPlaybackActive() && getBridge() != null && getBridge().getWebView() != null) {
+            try {
+                getBridge().getWebView().resumeTimers();
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         pushSafeAreaInsetsToWebView();

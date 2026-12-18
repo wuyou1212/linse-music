@@ -313,6 +313,29 @@ class LinseAudioEngine {
     }
   }
 
+  /** 批量同步后续多首已解析/离线缓存曲目至原生队列，确保后台/息屏连续播放绝不中断 */
+  public async syncUpcoming(
+    items: Array<{ track: MusicTrack; stream: StreamResolution }>,
+  ): Promise<void> {
+    if (!isNativeApp()) return;
+    const payload = items
+      .filter((it) => it.stream.url && !it.stream.url.startsWith('blob:'))
+      .map((it) => ({
+        trackId: it.track.id,
+        url: it.stream.url,
+        title: it.track.title,
+        artist: it.track.artist,
+        album: it.track.album || '',
+        artworkUrl: it.track.artworkUrl,
+        headers: it.stream.headers,
+      }));
+    try {
+      await LinseNative.syncUpcomingTracks({ tracks: payload });
+    } catch {
+      // ignore
+    }
+  }
+
   public async clearPreloadedNext(): Promise<void> {
     if (!isNativeApp()) return;
     try {

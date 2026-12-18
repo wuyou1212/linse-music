@@ -6,8 +6,10 @@ import {
   ArrowLeftRight,
   ArrowRight,
   ArrowUp,
+  CheckCircle2,
   ChevronDown,
   Clock,
+  Download,
   Heart,
   ListMusic,
   Loader2,
@@ -91,6 +93,10 @@ export function NowPlayingStageOverlay() {
   const repeatMode = useLinseStore((s) => s.repeatMode);
   const sleepTimerEndAt = useLinseStore((s) => s.sleepTimerEndAt);
   const favorites = useLinseStore((s) => s.favorites);
+  const cachedTracks = useLinseStore((s) => s.cachedTracks);
+  const cachingTrackIds = useLinseStore((s) => s.cachingTrackIds);
+  const findCachedTrack = useLinseStore((s) => s.findCachedTrack);
+  const cacheTrackToLocal = useLinseStore((s) => s.cacheTrackToLocal);
   const palette = useLinseStore((s) => s.palette);
 
   const elysiumMode = useLinseStore((s) => s.elysiumMode);
@@ -201,6 +207,9 @@ export function NowPlayingStageOverlay() {
   const displayPos = scrubSec ?? positionSec;
   const currentTimeMs = Math.max(0, displayPos * 1000 + lyricOffsetMs);
   const liked = currentTrack ? favorites.some((f) => f.id === currentTrack.id) : false;
+  const cachedEntry = currentTrack && cachedTracks.length > 0 ? findCachedTrack(currentTrack) : null;
+  const isCachedOffline = Boolean(cachedEntry || currentTrack?.platform === 'local');
+  const cachePct = currentTrack ? cachingTrackIds[currentTrack.id] : undefined;
   const remainingSleepMin = sleepTimerEndAt
     ? Math.max(1, Math.ceil((sleepTimerEndAt - Date.now()) / 60000))
     : null;
@@ -378,6 +387,32 @@ export function NowPlayingStageOverlay() {
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/14 bg-black/38 text-sky-200 transition hover:border-sky-300/55 hover:bg-black/60 hover:text-white"
               >
                 <ArrowLeftRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void cacheTrackToLocal(currentTrack, streamInfo || undefined)}
+                aria-label={isCachedOffline ? '已离线缓存到本地' : '缓存到本地离线听'}
+                title={isCachedOffline ? '已离线缓存到本地（断网可听）' : '把这首歌缓存到本地（免网直听）'}
+                className={cn(
+                  'flex h-9 shrink-0 items-center justify-center gap-1 rounded-full border bg-black/38 transition hover:bg-black/60',
+                  cachePct !== undefined
+                    ? 'border-cyan-400/50 px-2.5 text-[10px] font-semibold text-cyan-200'
+                    : isCachedOffline
+                      ? 'w-9 border-emerald-400/55 text-emerald-300'
+                      : 'w-9 border-white/14 text-white/80 hover:border-emerald-400/45 hover:text-emerald-200',
+                )}
+              >
+                {cachePct !== undefined ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span className="tabular-nums">{cachePct}%</span>
+                  </>
+                ) : isCachedOffline ? (
+                  <CheckCircle2 className="h-4 w-4" />
+                ) : (
+                  <Download className="h-4 w-4" />
+                )}
               </button>
 
               <button

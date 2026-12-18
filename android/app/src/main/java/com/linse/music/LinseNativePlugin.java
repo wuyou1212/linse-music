@@ -11,6 +11,7 @@ import android.graphics.Color;
 import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
@@ -45,11 +46,14 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONArray;
 import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -82,6 +86,12 @@ public class LinseNativePlugin extends Plugin {
     private static volatile long apkDlBytes = 0L;
     private static volatile long apkDlTotal = 0L;
     private static volatile String apkDlError = "";
+
+    // 离线音频本地缓存下载实时进度
+    private static final Object CACHE_INDEX_LOCK = new Object();
+    private static volatile String cacheDlTrackId = "";
+    private static volatile int cacheDlPercent = 0;
+    private static volatile String cacheDlStatus = "idle";
     private static final OkHttpClient BASE_HTTP_CLIENT = new OkHttpClient.Builder()
         .followRedirects(true)
         .followSslRedirects(true)
@@ -271,6 +281,375 @@ public class LinseNativePlugin extends Plugin {
     public void clearPreloadedNextTrack(PluginCall call) {
         LinsePlaybackService.clearPreloadedNext();
         call.resolve();
+    }
+
+    /** 批量同步待播原生队列（连续多首已解析流或离线缓存曲目，后台/息屏无限连播绝不依赖 WebView） */
+    @PluginMethod
+    public void syncUpcomingTracks(PluginCall call) {
+        JSONArray arr = call.getArray("tracks");
+        List<LinsePlaybackService.TrackDescriptor> list = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String url = item.optString("url", "").trim();
+                if (url.isEmpty()) continue;
+                String trackId = item.optString("trackId", "");
+                String title = item.optString("title", "Linse");
+                String artist = item.optString("artist", "");
+                String album = item.optString("album", "");
+                String artworkUrl = item.optString("artworkUrl", null);
+                Map<String, String> headersMap = new HashMap<>();
+                JSONObject hObj = item.optJSONObject("headers");
+                if (hObj != null) {
+                    Iterator<String> keys = hObj.keys();
+                    while (keys.hasNext()) {
+                        String k = keys.next();
+                        String v = hObj.optString(k, null);
+                        if (v != null) headersMap.put(k, v);
+                    }
+                }
+                list.add(new LinsePlaybackService.TrackDescriptor(
+                    trackId, url, title, artist, album, artworkUrl, headersMap
+                ));
+            }
+        }
+        LinsePlaybackService.setUpcomingQueue(list);
+        call.resolve();
+    }
+
+    private File getOfflineCacheDir() {
+        File extMusic = getContext().getExternalFilesDir(Environment.DIRECTORY_MUSIC);
+        File root = extMusic != null ? extMusic : getContext().getFilesDir();
+        File dir = new File(root, "LinseOffline");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private static String sha1Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            byte[] dig = md.digest((input != null ? input : "").getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            for (byte b : dig) sb.append(String.format("%02x", b));
+            return sb.toString().substring(0, 20);
+        } catch (Throwable ignored) {
+            return String.valueOf(Math.abs((input != null ? input : "linse").hashCode()));
+        }
+    }
+
+    private static String inferAudioExt(String url, String contentType) {
+        String ct = contentType != null ? contentType.toLowerCase() : "";
+        if (ct.contains("flac")) return "flac";
+        if (ct.contains("mp4") || ct.contains("aac") || ct.contains("m4a")) return "m4a";
+        if (ct.contains("ogg") || ct.contains("opus")) return "ogg";
+        if (ct.contains("wav")) return "wav";
+        if (ct.contains("mpeg") || ct.contains("mp3")) return "mp3";
+        String cleanUrl = url != null ? url.split("\\?")[0].toLowerCase() : "";
+        if (cleanUrl.endsWith(".flac")) return "flac";
+        if (cleanUrl.endsWith(".m4a") || cleanUrl.endsWith(".mp4") || cleanUrl.endsWith(".m4s")) return "m4a";
+        if (cleanUrl.endsWith(".ogg") || cleanUrl.endsWith(".opus")) return "ogg";
+        if (cleanUrl.endsWith(".wav")) return "wav";
+        if (cleanUrl.endsWith(".aac")) return "aac";
+        return "mp3";
+    }
+
+    private JSONArray readOfflineIndexArray() {
+        File idxFile = new File(getOfflineCacheDir(), "index.json");
+        if (!idxFile.exists()) return new JSONArray();
+        try (FileInputStream fis = new FileInputStream(idxFile)) {
+            byte[] buf = new byte[(int) Math.min(idxFile.length(), 4 * 1024 * 1024)];
+            int read = fis.read(buf);
+            if (read <= 0) return new JSONArray();
+            return new JSONArray(new String(buf, 0, read, StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
+    }
+
+    private void writeOfflineIndexArray(JSONArray arr) {
+        File dir = getOfflineCacheDir();
+        File tmp = new File(dir, "index.json.tmp");
+        File dst = new File(dir, "index.json");
+        try (FileOutputStream fos = new FileOutputStream(tmp)) {
+            fos.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+            fos.flush();
+            if (dst.exists()) dst.delete();
+            tmp.renameTo(dst);
+        } catch (Throwable ignored) {}
+    }
+
+    /** 将指定可播音频流、封面与歌词持久化下载到本地存储，实现彻底离线免网播放 */
+    @PluginMethod
+    public void cacheTrackToLocal(PluginCall call) {
+        final String trackId = call.getString("trackId", "").trim();
+        final String url = call.getString("url", "").trim();
+        if (trackId.isEmpty() || url.isEmpty()) {
+            call.reject("缺少曲目 ID 或可播音频链接");
+            return;
+        }
+        final String title = call.getString("title", "未知曲目");
+        final String artist = call.getString("artist", "未知艺人");
+        final String album = call.getString("album", "");
+        final int durationSec = call.getInt("durationSec", 0);
+        final String sourceName = call.getString("sourceName", "离线缓存");
+        final String quality = call.getString("quality", "320k");
+        final String artworkUrl = call.getString("artworkUrl", "");
+        final String lyricsJson = call.getString("lyricsJson", "");
+        final JSObject headersObj = call.getObject("headers");
+
+        final Map<String, String> headersMap = new HashMap<>();
+        if (headersObj != null) {
+            Iterator<String> keys = headersObj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                String v = headersObj.getString(k);
+                if (v != null) headersMap.put(k, v);
+            }
+        }
+
+        cacheDlTrackId = trackId;
+        cacheDlPercent = 1;
+        cacheDlStatus = "downloading";
+
+        HTTP_EXECUTOR.execute(() -> {
+            File dir = getOfflineCacheDir();
+            String keyHash = sha1Hex(trackId);
+            File partFile = new File(dir, keyHash + ".part");
+            try {
+                OkHttpClient dlClient = BASE_HTTP_CLIENT.newBuilder()
+                    .connectTimeout(15, TimeUnit.SECONDS)
+                    .readTimeout(45, TimeUnit.SECONDS)
+                    .callTimeout(5, TimeUnit.MINUTES)
+                    .build();
+
+                Request.Builder rb = new Request.Builder().url(url);
+                boolean hasUa = false;
+                for (Map.Entry<String, String> entry : headersMap.entrySet()) {
+                    if ("range".equalsIgnoreCase(entry.getKey()) || "host".equalsIgnoreCase(entry.getKey())) continue;
+                    if ("user-agent".equalsIgnoreCase(entry.getKey())) hasUa = true;
+                    rb.header(entry.getKey(), entry.getValue());
+                }
+                if (!hasUa) {
+                    rb.header("User-Agent", DESKTOP_CHROME_UA);
+                }
+
+                String ext;
+                long savedBytes = 0L;
+                try (Response resp = dlClient.newCall(rb.build()).execute()) {
+                    if (!resp.isSuccessful() || resp.body() == null) {
+                        throw new IllegalStateException("音频下载失败（HTTP " + resp.code() + "）");
+                    }
+                    String ct = resp.header("Content-Type", "");
+                    if (ct != null && ct.toLowerCase().contains("text/html")) {
+                        throw new IllegalStateException("当前音频直链已失效，请切源后再缓存");
+                    }
+                    ext = inferAudioExt(url, ct);
+                    long total = resp.body().contentLength();
+                    if (partFile.exists()) partFile.delete();
+                    try (InputStream in = resp.body().byteStream();
+                         FileOutputStream fos = new FileOutputStream(partFile)) {
+                        byte[] buf = new byte[16384];
+                        int read;
+                        boolean checkedHead = false;
+                        while ((read = in.read(buf)) != -1) {
+                            if (!checkedHead && read >= 5) {
+                                checkedHead = true;
+                                String head = new String(buf, 0, Math.min(read, 16), StandardCharsets.ISO_8859_1).trim().toLowerCase();
+                                if (head.startsWith("<!doc") || head.startsWith("<html")) {
+                                    throw new IllegalStateException("下载内容非有效音频文件");
+                                }
+                            }
+                            fos.write(buf, 0, read);
+                            savedBytes += read;
+                            if (total > 0) {
+                                cacheDlPercent = (int) Math.min(95L, (savedBytes * 95L) / total);
+                            }
+                        }
+                        fos.flush();
+                    }
+                }
+
+                if (savedBytes < 16 * 1024) {
+                    if (partFile.exists()) partFile.delete();
+                    throw new IllegalStateException("音频文件过小或为空，缓存取消");
+                }
+
+                File finalAudio = new File(dir, keyHash + "." + ext);
+                if (finalAudio.exists()) finalAudio.delete();
+                if (!partFile.renameTo(finalAudio)) {
+                    try (FileInputStream cpIn = new FileInputStream(partFile);
+                         FileOutputStream cpOut = new FileOutputStream(finalAudio)) {
+                        byte[] cpBuf = new byte[16384];
+                        int r;
+                        while ((r = cpIn.read(cpBuf)) != -1) cpOut.write(cpBuf, 0, r);
+                    }
+                    partFile.delete();
+                }
+
+                // 顺便下载封面图到本地，确保断网离线也能展示高清专辑封面
+                String localArtworkPath = "";
+                if (artworkUrl != null && !artworkUrl.trim().isEmpty() && artworkUrl.startsWith("http")) {
+                    try {
+                        String cleanArt = artworkUrl.replaceFirst("^http://", "https://");
+                        Request.Builder artRb = new Request.Builder().url(cleanArt).header("User-Agent", DESKTOP_CHROME_UA);
+                        if (cleanArt.contains("hdslb.com") || cleanArt.contains("bilibili")) {
+                            artRb.header("Referer", "https://www.bilibili.com/");
+                        } else if (cleanArt.contains("qq.com") || cleanArt.contains("gtimg.cn")) {
+                            artRb.header("Referer", "https://y.qq.com/");
+                        } else if (cleanArt.contains("126.net") || cleanArt.contains("163.com")) {
+                            artRb.header("Referer", "https://music.163.com/");
+                        }
+                        try (Response artResp = dlClient.newCall(artRb.build()).execute()) {
+                            if (artResp.isSuccessful() && artResp.body() != null) {
+                                byte[] artBytes = artResp.body().bytes();
+                                if (artBytes.length > 512 && artBytes.length < 4 * 1024 * 1024) {
+                                    File artFile = new File(dir, keyHash + "_cover.jpg");
+                                    try (FileOutputStream afos = new FileOutputStream(artFile)) {
+                                        afos.write(artBytes);
+                                    }
+                                    localArtworkPath = artFile.getAbsolutePath();
+                                }
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
+
+                long nowMs = System.currentTimeMillis();
+                JSONObject entry = new JSONObject();
+                entry.put("trackId", trackId);
+                entry.put("title", title);
+                entry.put("artist", artist);
+                entry.put("album", album);
+                entry.put("durationSec", durationSec);
+                entry.put("sourceName", sourceName);
+                entry.put("quality", quality);
+                entry.put("audioPath", finalAudio.getAbsolutePath());
+                entry.put("audioUri", Uri.fromFile(finalAudio).toString());
+                entry.put("artworkPath", localArtworkPath);
+                entry.put("artworkUrl", artworkUrl != null ? artworkUrl : "");
+                entry.put("sizeBytes", finalAudio.length());
+                entry.put("cachedAt", nowMs);
+                if (lyricsJson != null && !lyricsJson.isEmpty()) {
+                    entry.put("lyricsJson", lyricsJson);
+                }
+
+                synchronized (CACHE_INDEX_LOCK) {
+                    JSONArray existing = readOfflineIndexArray();
+                    JSONArray updated = new JSONArray();
+                    updated.put(entry);
+                    for (int i = 0; i < existing.length(); i++) {
+                        JSONObject old = existing.optJSONObject(i);
+                        if (old == null) continue;
+                        if (trackId.equals(old.optString("trackId", ""))) {
+                            // 若之前扩展名不同，删掉旧文件避免垃圾残留
+                            String oldPath = old.optString("audioPath", "");
+                            if (!oldPath.isEmpty() && !oldPath.equals(finalAudio.getAbsolutePath())) {
+                                try { new File(oldPath).delete(); } catch (Throwable ignored) {}
+                            }
+                            continue;
+                        }
+                        updated.put(old);
+                    }
+                    writeOfflineIndexArray(updated);
+                }
+
+                cacheDlPercent = 100;
+                cacheDlStatus = "done";
+                JSObject out = new JSObject(entry.toString());
+                call.resolve(out);
+            } catch (Throwable err) {
+                if (partFile.exists()) partFile.delete();
+                cacheDlStatus = "error";
+                call.reject(err.getMessage() != null ? err.getMessage() : "离线缓存失败");
+            }
+        });
+    }
+
+    @PluginMethod
+    public void getTrackCacheProgress(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("trackId", cacheDlTrackId);
+        out.put("percent", cacheDlPercent);
+        out.put("status", cacheDlStatus);
+        call.resolve(out);
+    }
+
+    /** 列出全部真实存在于本机的离线缓存歌曲及总占用体积 */
+    @PluginMethod
+    public void listCachedTracks(PluginCall call) {
+        HTTP_EXECUTOR.execute(() -> {
+            JSONArray valid = new JSONArray();
+            long totalBytes = 0L;
+            boolean dirty = false;
+            synchronized (CACHE_INDEX_LOCK) {
+                JSONArray existing = readOfflineIndexArray();
+                for (int i = 0; i < existing.length(); i++) {
+                    JSONObject item = existing.optJSONObject(i);
+                    if (item == null) continue;
+                    String audioPath = item.optString("audioPath", "");
+                    File f = new File(audioPath);
+                    if (!audioPath.isEmpty() && f.exists() && f.length() > 1024) {
+                        totalBytes += f.length();
+                        valid.put(item);
+                    } else {
+                        dirty = true;
+                    }
+                }
+                if (dirty) writeOfflineIndexArray(valid);
+            }
+            try {
+                JSObject out = new JSObject();
+                out.put("tracks", new JSArray(valid.toString()));
+                out.put("totalBytes", totalBytes);
+                call.resolve(out);
+            } catch (Throwable err) {
+                call.reject(err.getMessage() != null ? err.getMessage() : "读取离线缓存失败");
+            }
+        });
+    }
+
+    /** 删除单首已离线缓存歌曲释放本机空间 */
+    @PluginMethod
+    public void removeCachedTrack(PluginCall call) {
+        final String trackId = call.getString("trackId", "").trim();
+        HTTP_EXECUTOR.execute(() -> {
+            synchronized (CACHE_INDEX_LOCK) {
+                JSONArray existing = readOfflineIndexArray();
+                JSONArray next = new JSONArray();
+                for (int i = 0; i < existing.length(); i++) {
+                    JSONObject item = existing.optJSONObject(i);
+                    if (item == null) continue;
+                    if (trackId.equals(item.optString("trackId", ""))) {
+                        String ap = item.optString("audioPath", "");
+                        String art = item.optString("artworkPath", "");
+                        if (!ap.isEmpty()) try { new File(ap).delete(); } catch (Throwable ignored) {}
+                        if (!art.isEmpty()) try { new File(art).delete(); } catch (Throwable ignored) {}
+                        continue;
+                    }
+                    next.put(item);
+                }
+                writeOfflineIndexArray(next);
+            }
+            call.resolve();
+        });
+    }
+
+    /** 清空全部离线缓存音频 */
+    @PluginMethod
+    public void clearAllCachedTracks(PluginCall call) {
+        HTTP_EXECUTOR.execute(() -> {
+            synchronized (CACHE_INDEX_LOCK) {
+                File dir = getOfflineCacheDir();
+                File[] files = dir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        try { f.delete(); } catch (Throwable ignored) {}
+                    }
+                }
+            }
+            call.resolve();
+        });
     }
 
     /** 实时同步当前句歌词至系统通知栏与澎湃超级岛 */

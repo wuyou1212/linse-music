@@ -176,7 +176,7 @@ function createLxApi(
       }
     }
 
-    const timeout = typeof options.timeout === 'number' ? options.timeout : 18000;
+    const timeout = typeof options.timeout === 'number' ? Math.min(options.timeout, 12000) : 9000;
 
     void httpRequest({
       url,
@@ -451,16 +451,17 @@ export async function resolveLxMusicUrl(
     ? sourceDecl.qualitys
     : ['320k', '128k'];
 
-  // 按偏好构建音质回退顺序
+  // 极速起播策略：最多尝试「首选音质 + 通用兜底音质」2 档，且遇网络超时立即熔断，告别单源死等 48 秒
   const allOrder: QualityLevel[] = ['flac24bit', 'flac', '320k', '128k'];
   const startIdx = Math.max(0, allOrder.indexOf(preferredQuality));
-  const tryOrder = [
+  const ordered = [
     ...allOrder.slice(startIdx),
     ...allOrder.slice(0, startIdx).reverse(),
   ].filter((q) => available.includes(q));
 
-  const qualitiesToTry: QualityLevel[] =
-    tryOrder.length > 0 ? tryOrder : ([available[0]] as QualityLevel[]);
+  const primaryQ = ordered[0] || (available[0] as QualityLevel);
+  const fallbackQ = ordered.find((q) => q !== primaryQ && (q === '128k' || q === '320k'));
+  const qualitiesToTry: QualityLevel[] = fallbackQ ? [primaryQ, fallbackQ] : [primaryQ];
 
   for (const quality of qualitiesToTry) {
     try {
@@ -476,7 +477,7 @@ export async function resolveLxMusicUrl(
           }),
         ),
         new Promise<null>((_, reject) =>
-          setTimeout(() => reject(new Error('LX 解析超时')), 12000),
+          setTimeout(() => reject(new Error('LX_TIMEOUT')), 5500),
         ),
       ]);
 
@@ -489,8 +490,11 @@ export async function resolveLxMusicUrl(
           return { url: u, quality };
         }
       }
-    } catch {
-      // 当前音质失败，继续尝试下一档音质
+    } catch (err) {
+      // 上游直接超时说明节点失联，立即熔断退出以便高速切换其他可用源
+      if (err instanceof Error && err.message === 'LX_TIMEOUT') {
+        break;
+      }
     }
   }
 

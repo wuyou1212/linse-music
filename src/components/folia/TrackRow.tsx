@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Heart, ListPlus, Play, Plus, Radio } from 'lucide-react';
+import { CheckCircle2, Download, Heart, ListPlus, Loader2, Play, Plus, Radio } from 'lucide-react';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -32,6 +32,10 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
   const isPlaying = useLinseStore((s) => s.isPlaying);
   const favorites = useLinseStore((s) => s.favorites);
   const playlists = useLinseStore((s) => s.playlists);
+  const cachedTracks = useLinseStore((s) => s.cachedTracks);
+  const cachingTrackIds = useLinseStore((s) => s.cachingTrackIds);
+  const findCachedTrack = useLinseStore((s) => s.findCachedTrack);
+  const cacheTrackToLocal = useLinseStore((s) => s.cacheTrackToLocal);
   const playTrack = useLinseStore((s) => s.playTrack);
   const toggleFavorite = useLinseStore((s) => s.toggleFavorite);
   const addToQueueNext = useLinseStore((s) => s.addToQueueNext);
@@ -42,6 +46,10 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
 
   const isCurrent = currentTrack?.id === track.id;
   const liked = favorites.some((f) => f.id === track.id);
+  const isCached = Boolean(
+    track.platform !== 'local' && cachedTracks.length > 0 && findCachedTrack(track),
+  );
+  const cachePct = cachingTrackIds[track.id];
 
   const handlePlay = () => {
     if (onPlayOverride) {
@@ -118,6 +126,11 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
                   LIVE
                 </Badge>
               )}
+              {isCached && (
+                <Badge className="h-4 shrink-0 border border-emerald-400/35 bg-emerald-400/15 px-1.5 text-[9px] text-emerald-200">
+                  离线
+                </Badge>
+              )}
             </div>
             <div className="mt-0.5 flex items-center gap-2 text-xs text-white/55">
               <span className="truncate">{track.artist}</span>
@@ -146,6 +159,26 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
 
         {/* 快捷操作 */}
         <div className="flex items-center gap-0.5">
+          {track.platform !== 'local' && !track.isLive && (
+            <button
+              type="button"
+              aria-label={isCached ? '已缓存到本地' : '缓存到本地离线听'}
+              title={isCached ? '已缓存到本地（无网可听）' : '下载缓存到本地'}
+              onClick={() => void cacheTrackToLocal(track)}
+              className={cn(
+                'flex h-8 w-8 items-center justify-center rounded-full transition hover:bg-white/10',
+                isCached ? 'text-emerald-300' : 'text-white/55 hover:text-emerald-200',
+              )}
+            >
+              {cachePct !== undefined ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+              ) : isCached ? (
+                <CheckCircle2 className="h-4 w-4" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+            </button>
+          )}
           <button
             type="button"
             aria-label={liked ? '取消收藏' : '收藏'}

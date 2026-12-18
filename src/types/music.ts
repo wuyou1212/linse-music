@@ -162,6 +162,23 @@ export interface DiscoverSourceOption {
   accent: string;
 }
 
+export interface CachedTrackEntry {
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationSec: number;
+  sourceName: string;
+  quality: string;
+  audioPath: string;
+  audioUri: string;
+  artworkPath?: string;
+  artworkUrl?: string;
+  sizeBytes: number;
+  cachedAt: number;
+  lyrics?: LyricLine[];
+}
+
 export interface UserPlaylist {
   id: string;
   name: string;

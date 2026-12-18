@@ -195,7 +195,7 @@ function createAxiosShim() {
       headers,
       body: bodyStr,
       responseType: wantsBinary ? 'base64' : 'text',
-      timeout: typeof mergedCfg.timeout === 'number' ? Math.max(mergedCfg.timeout, 4000) : 18000,
+      timeout: typeof mergedCfg.timeout === 'number' ? Math.max(4000, Math.min(mergedCfg.timeout, 12000)) : 9000,
     });
 
     let data: unknown = resp.body;
@@ -301,7 +301,7 @@ function createSandboxedFetch() {
         : init?.body instanceof URLSearchParams
           ? init.body.toString()
           : undefined;
-    const res = await httpRequest({ url, method, headers, body, timeout: 18000 });
+    const res = await httpRequest({ url, method, headers, body, timeout: 9000 });
     return {
       ok: res.status >= 200 && res.status < 300,
       status: res.status,
@@ -626,7 +626,7 @@ export async function searchMusicFreePlugin(
 
   const res = await Promise.race([
     inst.mod.search(query, page, 'music'),
-    new Promise<null>((_, reject) => setTimeout(() => reject(new Error('插件搜索超时')), 12000)),
+    new Promise<null>((_, reject) => setTimeout(() => reject(new Error('插件搜索超时')), 7500)),
   ]);
 
   let rows: Array<Record<string, unknown>> = [];
@@ -733,25 +733,27 @@ export async function resolveMusicFreeUrl(
 
   if (typeof inst.mod.getMediaSource === 'function') {
     const qualityMap: Record<QualityLevel, string[]> = {
-      flac24bit: ['super', 'high', 'standard', 'low'],
-      flac: ['super', 'high', 'standard', 'low'],
-      '320k': ['high', 'standard', 'super', 'low'],
-      '128k': ['standard', 'low', 'high', 'super'],
+      flac24bit: ['super', 'standard'],
+      flac: ['super', 'standard'],
+      '320k': ['high', 'standard'],
+      '128k': ['standard', 'low'],
     };
 
     const tryResolve = async (itemObj: Record<string, unknown>) => {
-      for (const q of qualityMap[preferredQuality] || ['high', 'standard', 'low', 'super']) {
+      for (const q of qualityMap[preferredQuality] || ['high', 'standard']) {
         try {
           const res = await Promise.race([
             inst.mod.getMediaSource!(itemObj, q),
             new Promise<null>((_, reject) =>
-              setTimeout(() => reject(new Error('MusicFree 解析超时')), 12000),
+              setTimeout(() => reject(new Error('MF_TIMEOUT')), 5500),
             ),
           ]);
           const parsed = extractMediaSourceOutput(res, sourceName, preferredQuality);
           if (parsed) return parsed;
-        } catch {
-          // 尝试下一档音质
+        } catch (err) {
+          if (err instanceof Error && err.message === 'MF_TIMEOUT') {
+            break;
+          }
         }
       }
       return null;

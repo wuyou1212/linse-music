@@ -26,6 +26,23 @@ export interface NativePickedAudioTrack {
   durationSec: number;
 }
 
+export interface NativeCachedTrack {
+  trackId: string;
+  title: string;
+  artist: string;
+  album: string;
+  durationSec: number;
+  sourceName: string;
+  quality: string;
+  audioPath: string;
+  audioUri: string;
+  artworkPath?: string;
+  artworkUrl?: string;
+  sizeBytes: number;
+  cachedAt: number;
+  lyricsJson?: string;
+}
+
 export interface LinseNativePluginInterface {
   httpRequest(options: HttpBridgeRequest): Promise<HttpBridgeResponse>;
   playAudio(options: {
@@ -47,7 +64,42 @@ export interface LinseNativePluginInterface {
     artworkUrl?: string;
     headers?: Record<string, string>;
   }): Promise<void>;
+  syncUpcomingTracks(options: {
+    tracks: Array<{
+      trackId: string;
+      url: string;
+      title: string;
+      artist: string;
+      album: string;
+      artworkUrl?: string;
+      headers?: Record<string, string>;
+    }>;
+  }): Promise<void>;
   clearPreloadedNextTrack(): Promise<void>;
+  cacheTrackToLocal(options: {
+    trackId: string;
+    url: string;
+    title: string;
+    artist: string;
+    album: string;
+    durationSec: number;
+    sourceName: string;
+    quality: string;
+    artworkUrl?: string;
+    headers?: Record<string, string>;
+    lyricsJson?: string;
+  }): Promise<NativeCachedTrack>;
+  getTrackCacheProgress(): Promise<{
+    trackId: string;
+    percent: number;
+    status: 'idle' | 'downloading' | 'done' | 'error';
+  }>;
+  listCachedTracks(): Promise<{
+    tracks: NativeCachedTrack[];
+    totalBytes: number;
+  }>;
+  removeCachedTrack(options: { trackId: string }): Promise<void>;
+  clearAllCachedTracks(): Promise<void>;
   updateLiveLyric(options: { lyric: string }): Promise<void>;
   setRepeatOneMode(options: { enabled: boolean }): Promise<void>;
   openNotificationSettings(): Promise<void>;
@@ -218,6 +270,19 @@ export function buildProxiedMediaUrl(
     if (cookie) params.set('cookie', cookie);
   }
   return `/api/proxy?${params.toString()}`;
+}
+
+/** 将本机绝对文件路径安全转换为 Capacitor WebView 可直接加载的 URL */
+export function convertNativeFileSrc(filePath?: string): string {
+  if (!filePath) return '';
+  if (filePath.startsWith('http://') || filePath.startsWith('https://') || filePath.startsWith('data:') || filePath.startsWith('blob:')) {
+    return filePath;
+  }
+  try {
+    return Capacitor.convertFileSrc(filePath);
+  } catch {
+    return filePath;
+  }
 }
 
 /** 封面图防盗链代理（仅对严格校验 Referer 的 Bilibili 封面走代理；网易云/QQ/酷我/iTunes 配合 no-referrer 直接高速加载） */

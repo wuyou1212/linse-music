@@ -45,10 +45,13 @@ import androidx.media3.session.MediaStyleNotificationHelper;
 import com.google.common.collect.ImmutableList;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -91,7 +94,7 @@ public class LinsePlaybackService extends MediaSessionService {
     private static volatile float[] pendingEqBands = new float[]{0f, 0f, 0f, 0f, 0f};
 
     private static volatile TrackDescriptor activeTrack = null;
-    private static volatile TrackDescriptor preloadedNextTrack = null;
+    private static final CopyOnWriteArrayList<TrackDescriptor> UPCOMING_QUEUE = new CopyOnWriteArrayList<>();
     private static volatile boolean repeatOneMode = false;
     private static volatile String currentLiveLyric = "";
     private static volatile Bitmap currentArtworkBitmap = null;
@@ -253,10 +256,22 @@ public class LinsePlaybackService extends MediaSessionService {
         }
     }
 
+    private static @Nullable TrackDescriptor pollNextUpcoming() {
+        synchronized (UPCOMING_QUEUE) {
+            if (UPCOMING_QUEUE.isEmpty()) return null;
+            return UPCOMING_QUEUE.remove(0);
+        }
+    }
+
+    public static boolean isPlaybackActive() {
+        ExoPlayer p = sharedPlayer;
+        if (p == null) return activeTrack != null;
+        return p.isPlaying() || p.getPlayWhenReady() || activeTrack != null;
+    }
+
     private static void handleExternalNextRequest(Context context) {
-        TrackDescriptor next = preloadedNextTrack;
+        TrackDescriptor next = pollNextUpcoming();
         if (next != null) {
-            preloadedNextTrack = null;
             startTrackInternal(context, next, true);
             dispatchEvent("autoAdvanced", next.trackId);
         } else {
@@ -313,8 +328,9 @@ public class LinsePlaybackService extends MediaSessionService {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build();
 
+        // 极速起播缓冲：首帧仅需 500ms 即可出声，最大保留 50s 长缓冲保障移动网络不断流
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-            .setBufferDurationsMs(20000, 60000, 1500, 3000)
+            .setBufferDurationsMs(15000, 50000, 500, 1200)
             .build();
 
         ExoPlayer player = new ExoPlayer.Builder(appCtx)
@@ -388,15 +404,14 @@ public class LinsePlaybackService extends MediaSessionService {
                 return;
             }
 
-            TrackDescriptor next = preloadedNextTrack;
+            TrackDescriptor next = pollNextUpcoming();
             if (next != null) {
-                preloadedNextTrack = null;
                 startTrackInternal(appCtx, next, true);
                 dispatchEvent("autoAdvanced", next.trackId);
                 return;
             }
 
-            // 尚未预加载时立刻推送原生 ended 事件通知前端切歌
+            // 队列暂无预存流时立刻推送原生 ended 事件通知前端切歌
             dispatchEvent("ended", activeTrack != null ? activeTrack.trackId : null);
         } finally {
             final PowerManager.WakeLock finalLock = wakeLock;
@@ -833,12 +848,33 @@ public class LinsePlaybackService extends MediaSessionService {
         @Nullable String artworkUrl,
         @Nullable Map<String, String> headers
     ) {
-        preloadedNextTrack = null;
+        synchronized (UPCOMING_QUEUE) {
+            // 如果即将播放的正好是队列头部，顺手弹出，保留队列中后续已预加载曲目
+            if (!UPCOMING_QUEUE.isEmpty() && trackId != null && trackId.equals(UPCOMING_QUEUE.get(0).trackId)) {
+                UPCOMING_QUEUE.remove(0);
+            }
+        }
         TrackDescriptor desc = new TrackDescriptor(trackId, url, title, artist, album, artworkUrl, headers);
         startTrackInternal(context, desc, true);
     }
 
-    /** 预存下一首曲目的可播流信息，供锁屏/息屏时由 Java 原生层直接无缝接力连播 */
+    /** 批量同步待播原生队列（支持连续预存多首已解析流或全部离线缓存歌曲，后台/息屏无限连播绝不中断） */
+    public static void setUpcomingQueue(List<TrackDescriptor> tracks) {
+        synchronized (UPCOMING_QUEUE) {
+            UPCOMING_QUEUE.clear();
+            if (tracks != null) {
+                for (TrackDescriptor desc : tracks) {
+                    if (desc == null || desc.url == null || desc.url.trim().isEmpty()) continue;
+                    if (!desc.headers.isEmpty()) {
+                        HEADER_REGISTRY.put(desc.url, desc.headers);
+                    }
+                    UPCOMING_QUEUE.add(desc);
+                }
+            }
+        }
+    }
+
+    /** 预存单首下一曲（若已在队列中则移至队首，兼容旧调用） */
     public static void preloadNext(
         @Nullable String trackId,
         String url,
@@ -849,18 +885,29 @@ public class LinsePlaybackService extends MediaSessionService {
         @Nullable Map<String, String> headers
     ) {
         if (url == null || url.trim().isEmpty()) {
-            preloadedNextTrack = null;
             return;
         }
         TrackDescriptor desc = new TrackDescriptor(trackId, url, title, artist, album, artworkUrl, headers);
         if (!desc.headers.isEmpty()) {
             HEADER_REGISTRY.put(desc.url, desc.headers);
         }
-        preloadedNextTrack = desc;
+        synchronized (UPCOMING_QUEUE) {
+            List<TrackDescriptor> filtered = new ArrayList<>();
+            filtered.add(desc);
+            for (TrackDescriptor existing : UPCOMING_QUEUE) {
+                if (existing != null && !existing.trackId.equals(desc.trackId)) {
+                    filtered.add(existing);
+                }
+            }
+            UPCOMING_QUEUE.clear();
+            UPCOMING_QUEUE.addAll(filtered);
+        }
     }
 
     public static void clearPreloadedNext() {
-        preloadedNextTrack = null;
+        synchronized (UPCOMING_QUEUE) {
+            UPCOMING_QUEUE.clear();
+        }
     }
 
     public static void setRepeatOneMode(boolean enabled) {

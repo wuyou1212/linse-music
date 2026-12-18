@@ -5,7 +5,6 @@ import {
   Compass,
   Disc3,
   Move,
-  Play,
   RefreshCw,
   Sparkles,
   Waves,
@@ -26,7 +25,7 @@ import { useLinseStore } from '@/store/useLinseStore';
 import type { MusicTrack } from '@/types/music';
 import { cn } from '@/lib/utils';
 
-/** 无限画布周期拓扑配置（8×8 = 64 个无缝环绕立体唱片位，缩至 50% 全景也铺满全屏零留白，且间距充裕互不重叠） */
+/** 无限画布周期拓扑配置（8×8 = 64 个无缝环绕唱片槽位，0.5x~1.65x 均铺满视口零留白） */
 const COLS = 8;
 const ROWS = 8;
 const CELL_W = 232;
@@ -35,7 +34,7 @@ const PERIOD_X = COLS * CELL_W;
 const PERIOD_Y = ROWS * CELL_H;
 const TOTAL_SLOTS = COLS * ROWS;
 const MIN_ZOOM = 0.5;
-const MAX_ZOOM = 1.55;
+const MAX_ZOOM = 1.65;
 
 interface CanvasSlot {
   slotIndex: number;
@@ -44,7 +43,6 @@ interface CanvasSlot {
   width: number;
   height: number;
   depth: number;
-  phase: number;
   trackOffset: number;
 }
 
@@ -56,15 +54,14 @@ function clampZoom(z: number): number {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
 }
 
-/** 预生成错落有机尺寸与深度的 64 个周期画布坐标槽（留足呼吸间隙，绝不挤压互挡） */
 const CANVAS_SLOTS: CanvasSlot[] = (() => {
   const shapes: Array<[number, number, number]> = [
-    [176, 176, 1.08],
-    [156, 184, 0.96],
-    [184, 152, 1.04],
-    [164, 164, 0.94],
-    [172, 172, 1.05],
-    [154, 178, 0.98],
+    [176, 176, 1.04],
+    [156, 184, 0.97],
+    [184, 152, 1.02],
+    [164, 164, 0.96],
+    [172, 172, 1.03],
+    [154, 178, 0.99],
   ];
   const slots: CanvasSlot[] = [];
   for (let r = 0; r < ROWS; r += 1) {
@@ -80,7 +77,6 @@ const CANVAS_SLOTS: CanvasSlot[] = (() => {
         width: w,
         height: h,
         depth,
-        phase: idx * 0.73,
         trackOffset: idx,
       });
     }
@@ -89,11 +85,10 @@ const CANVAS_SLOTS: CanvasSlot[] = (() => {
 })();
 
 /**
- * 「乐土」3D 动感无限画布：
- * - 单指任意方向无缝拖拽 + 惯性滑行 + 速度驱动 3D 空间透视倾角
- * - 双指向内捏合缩小（全景唱片星海，最低 0.48x）、双指向外张开放大（大画幅特写，最高 1.65x）
- * - 桌面端同步支持 Ctrl+滚轮 / 触控板捏合缩放与顶栏快捷缩放复位
- * - 按需唤醒 / 静止自动休眠零耗电
+ * 「乐土」纯 GPU 零重渲染无限立体唱片画布（v2.9 重构版）：
+ * - 非被动原生 Touch 监听（{ passive: false } + preventDefault），彻底根治放大/缩小后断触、卡顿与飘移
+ * - 双指缩放以两指中点为世界坐标锚点，单指拖拽 1:1 死锁指尖、惯性滑行丝滑跟手
+ * - 拖动全程零 React 重渲染 + 视口外自动剔除，移除底部变动悬浮播放弹窗，纯净通透零遮挡
  */
 export function ElysiumPage() {
   const discoverSourceId = useLinseStore((s) => s.discoverSourceId);
@@ -116,58 +111,55 @@ export function ElysiumPage() {
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
 
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
-  const [centeredSlot, setCenteredSlot] = useState<number>(0);
-  const [hoveredSlot, setHoveredSlot] = useState<number | null>(null);
-  const [isDraggingUI, setIsDraggingUI] = useState(false);
   const [hasInteracted, setHasInteracted] = useState(false);
   const [zoomPct, setZoomPct] = useState(100);
 
   const viewportRef = useRef<HTMLDivElement>(null);
-  const planeRef = useRef<HTMLDivElement>(null);
   const tileElsRef = useRef<Array<HTMLDivElement | null>>([]);
+  const hasInteractedRef = useRef(false);
 
-  // 物理相机 + 双指缩放状态（全部保存在 ref 中实现 60fps 零重渲染）
+  // 物理相机状态（全部保存在 Ref，拖动与缩放过程零 React 状态变更）
   const camRef = useRef({ x: -120, y: -80 });
   const velRef = useRef({ x: 0, y: 0 });
-  const tiltRef = useRef({ rx: 0, ry: 0, zoom: 1 });
   const userZoomTargetRef = useRef(1);
   const userZoomLiveRef = useRef(1);
   const zoomPctRef = useRef(100);
 
-  // 原生 Touch 引擎（彻底杜绝安卓 WebView PointerEvent 残留幽灵手指导致缩放后滑不动/卡顿！）
+  // 触控与鼠标状态
   const pinchRef = useRef({
     active: false,
     startDist: 1,
     startZoom: 1,
     lastMidX: 0,
     lastMidY: 0,
-    hadPinch: false,
     cooldownUntil: 0,
   });
   const dragRef = useRef({
     active: false,
     mode: 'none' as 'none' | 'touch' | 'mouse',
+    startX: 0,
+    startY: 0,
     lastX: 0,
     lastY: 0,
     movedDist: 0,
     lastTime: 0,
   });
 
-  const hoveredSlotRef = useRef<number | null>(null);
-  const centeredSlotRef = useRef<number>(0);
   const wakeCanvasRef = useRef<() => void>(() => {});
+  const renderNowRef = useRef<() => void>(() => {});
 
-  useEffect(() => {
-    hoveredSlotRef.current = hoveredSlot;
-    wakeCanvasRef.current();
-  }, [hoveredSlot]);
+  const markInteracted = useCallback(() => {
+    if (!hasInteractedRef.current) {
+      hasInteractedRef.current = true;
+      setHasInteracted(true);
+    }
+  }, []);
 
-  // 首次手势引导浮标 3.2 秒后自动淡出，不长期遮挡唱片
   useEffect(() => {
     if (hasInteracted) return;
-    const t = window.setTimeout(() => setHasInteracted(true), 3200);
+    const t = window.setTimeout(() => markInteracted(), 2800);
     return () => window.clearTimeout(t);
-  }, [hasInteracted]);
+  }, [hasInteracted, markInteracted]);
 
   const sourceOptions = useMemo(
     () =>
@@ -189,107 +181,79 @@ export function ElysiumPage() {
     return CANVAS_SLOTS.map((slot) => displayTracks[slot.trackOffset % displayTracks.length]);
   }, [displayTracks]);
 
-  const activeSpotSlot = hoveredSlot !== null ? hoveredSlot : centeredSlot;
-  const spotlightTrack = slotTracks[activeSpotSlot] || displayTracks[0] || null;
-
-  // 切换音乐源后立即唤醒画布重排，杜绝新节点堆叠在左上角 (0,0) 的空白异常
-  useEffect(() => {
-    wakeCanvasRef.current();
-  }, [discoverSourceId, displayTracks]);
-
-  const applyZoomTarget = useCallback((nextZoom: number) => {
-    const clamped = clampZoom(nextZoom);
-    userZoomTargetRef.current = clamped;
-    const pct = Math.round(clamped * 100);
+  const syncZoomBadge = useCallback((z: number) => {
+    const pct = Math.round(z * 100);
     if (pct !== zoomPctRef.current) {
       zoomPctRef.current = pct;
       setZoomPct(pct);
     }
-    wakeCanvasRef.current();
   }, []);
+
+  const applyZoomTarget = useCallback(
+    (nextZoom: number, immediate = false) => {
+      const clamped = clampZoom(nextZoom);
+      userZoomTargetRef.current = clamped;
+      if (immediate) {
+        userZoomLiveRef.current = clamped;
+      }
+      syncZoomBadge(clamped);
+      wakeCanvasRef.current();
+    },
+    [syncZoomBadge],
+  );
 
   const recenterCanvas = useCallback(() => {
     camRef.current = { x: -120, y: -80 };
-    velRef.current = { x: 4, y: 2 };
-    applyZoomTarget(1);
-    wakeCanvasRef.current();
+    velRef.current = { x: 0, y: 0 };
+    applyZoomTarget(1, false);
   }, [applyZoomTarget]);
 
-  /** 按需唤醒的 60fps 无限画布物理 + 双指缩放引擎（静止或展开全屏舞台时自动休眠零耗电） */
+  useEffect(() => {
+    wakeCanvasRef.current();
+  }, [discoverSourceId, displayTracks]);
+
+  /** 纯 GPU 合成物理引擎：只更新可见卡片的 translate3d/scale/opacity，零 zIndex 抖动、零 React 重渲染 */
   useEffect(() => {
     if (slotTracks.length === 0 || stageOpen) return;
-    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let rafId = 0;
     let running = false;
-    let frameTime = 0;
 
     const layoutOnce = () => {
       const vp = viewportRef.current;
-      const plane = planeRef.current;
-      if (!vp || !plane) return false;
+      if (!vp) return false;
 
-      const rect = vp.getBoundingClientRect();
-      const halfW = rect.width * 0.5;
-      const halfH = rect.height * 0.5;
-      const maxRadius = Math.max(260, Math.hypot(halfW, halfH) * 0.94);
+      const width = vp.clientWidth;
+      const height = vp.clientHeight;
+      if (width <= 0 || height <= 0) return false;
+
+      const halfW = width * 0.5;
+      const halfH = height * 0.5;
+      const maxRadius = Math.max(240, Math.hypot(halfW, halfH) * 0.96);
 
       if (!dragRef.current.active && !pinchRef.current.active) {
         camRef.current.x += velRef.current.x;
         camRef.current.y += velRef.current.y;
-        velRef.current.x *= 0.93;
-        velRef.current.y *= 0.93;
-
+        velRef.current.x *= 0.92;
+        velRef.current.y *= 0.92;
         if (Math.hypot(velRef.current.x, velRef.current.y) < 0.08) {
           velRef.current.x = 0;
           velRef.current.y = 0;
         }
       }
 
-      // 弹簧插值平滑双指缩放倍率
-      userZoomLiveRef.current += (userZoomTargetRef.current - userZoomLiveRef.current) * 0.22;
-      if (Math.abs(userZoomTargetRef.current - userZoomLiveRef.current) < 0.0015) {
-        userZoomLiveRef.current = userZoomTargetRef.current;
+      if (!pinchRef.current.active) {
+        userZoomLiveRef.current += (userZoomTargetRef.current - userZoomLiveRef.current) * 0.24;
+        if (Math.abs(userZoomTargetRef.current - userZoomLiveRef.current) < 0.0015) {
+          userZoomLiveRef.current = userZoomTargetRef.current;
+        }
       }
       const userZ = userZoomLiveRef.current;
 
-      // 速度转换为屏幕视觉像素，确保 50% 缩小时不乱飞、155% 放大时跟手不飘移
-      const screenSpeedX = velRef.current.x * userZ;
-      const screenSpeedY = velRef.current.y * userZ;
-      const speedMag = Math.hypot(screenSpeedX, screenSpeedY);
-      const isActiveMotion = dragRef.current.active || pinchRef.current.active || speedMag > 0.12;
-      if (isActiveMotion && !prefersReduced) {
-        frameTime += 0.016;
-      }
-
-      const targetRy = pinchRef.current.active ? 0 : Math.max(-7, Math.min(7, screenSpeedX * 0.24));
-      const targetRx = pinchRef.current.active ? 0 : Math.max(-6, Math.min(6, -screenSpeedY * 0.24));
-      const targetDynZoom = pinchRef.current.active
-        ? 1
-        : dragRef.current.active
-          ? 0.985
-          : Math.max(0.96, 1 - Math.min(0.035, speedMag * 0.0014));
-
-      tiltRef.current.rx += (targetRx - tiltRef.current.rx) * 0.16;
-      tiltRef.current.ry += (targetRy - tiltRef.current.ry) * 0.16;
-      tiltRef.current.zoom += (targetDynZoom - tiltRef.current.zoom) * 0.16;
-
-      if (
-        !isActiveMotion &&
-        Math.abs(tiltRef.current.rx) < 0.04 &&
-        Math.abs(tiltRef.current.ry) < 0.04 &&
-        Math.abs(1 - tiltRef.current.zoom) < 0.001
-      ) {
-        tiltRef.current.rx = 0;
-        tiltRef.current.ry = 0;
-        tiltRef.current.zoom = 1;
-      }
-
-      plane.style.transform = `perspective(1200px) rotateX(${tiltRef.current.rx.toFixed(2)}deg) rotateY(${tiltRef.current.ry.toFixed(2)}deg) scale(${tiltRef.current.zoom.toFixed(4)})`;
-
       const halfPX = PERIOD_X * 0.5;
       const halfPY = PERIOD_Y * 0.5;
-      let nearestIdx = centeredSlotRef.current;
-      let nearestDist = Infinity;
+      const cullX = halfW + 240 * Math.max(1, userZ);
+      const cullY = halfH + 240 * Math.max(1, userZ);
+      const minEdgeOpacity = userZ < 0.78 ? 0.68 : 0.48;
 
       for (let i = 0; i < TOTAL_SLOTS; i += 1) {
         const el = tileElsRef.current[i];
@@ -299,47 +263,38 @@ export function ElysiumPage() {
         const wx = positiveMod(slot.baseX + camRef.current.x + halfPX, PERIOD_X) - halfPX;
         const wy = positiveMod(slot.baseY + camRef.current.y + halfPY, PERIOD_Y) - halfPY;
 
-        const bobY = prefersReduced ? 0 : Math.sin(frameTime * 1.15 + slot.phase) * 3.2;
-        const px = (wx + wx * (slot.depth - 1) * 0.14) * userZ;
-        const py = (wy + wy * (slot.depth - 1) * 0.14 + bobY) * userZ;
+        const px = wx * userZ;
+        const py = wy * userZ;
 
-        const dist = Math.hypot(px, py);
-        if (dist < nearestDist) {
-          nearestDist = dist;
-          nearestIdx = i;
+        // 视口外卡片直接剔除渲染，极大释放放大后的 GPU 纹理与填充带宽
+        if (Math.abs(px) > cullX || Math.abs(py) > cullY) {
+          if (el.style.visibility !== 'hidden') {
+            el.style.visibility = 'hidden';
+          }
+          continue;
         }
 
-        const isHover = hoveredSlotRef.current === i;
-        const normDist = Math.min(1, dist / maxRadius);
-        const focusFactor = Math.pow(1 - normDist, 1.45);
+        if (el.style.visibility !== 'visible') {
+          el.style.visibility = 'visible';
+        }
 
-        const baseScale = isHover
-          ? 1.08
-          : 0.84 + focusFactor * 0.16 * Math.min(1.04, slot.depth);
-        const finalScale = baseScale * userZ;
-        const minEdgeOpacity = userZ < 0.78 ? 0.64 : 0.44;
-        const opacity = isHover ? 1 : minEdgeOpacity + focusFactor * (1 - minEdgeOpacity);
-        const zIdx = isHover ? 40 : Math.round(5 + focusFactor * 24);
+        const dist = Math.hypot(px, py);
+        const normDist = Math.min(1, dist / maxRadius);
+        const focusFactor = Math.pow(1 - normDist, 1.35);
+
+        const finalScale = (0.86 + focusFactor * 0.14 * slot.depth) * userZ;
+        const opacity = minEdgeOpacity + focusFactor * (1 - minEdgeOpacity);
 
         const screenX = halfW + px - slot.width * 0.5;
         const screenY = halfH + py - slot.height * 0.5;
 
         el.style.transform = `translate3d(${screenX.toFixed(1)}px, ${screenY.toFixed(1)}px, 0) scale(${finalScale.toFixed(3)})`;
         el.style.opacity = opacity.toFixed(3);
-        el.style.zIndex = String(zIdx);
       }
 
-      if (nearestIdx !== centeredSlotRef.current) {
-        centeredSlotRef.current = nearestIdx;
-        setCenteredSlot(nearestIdx);
-      }
-
+      const speedMag = Math.hypot(velRef.current.x, velRef.current.y) * userZ;
       const zoomStillMoving = Math.abs(userZoomTargetRef.current - userZoomLiveRef.current) > 0.0015;
-      const tiltStillMoving =
-        Math.abs(tiltRef.current.rx) > 0.04 ||
-        Math.abs(tiltRef.current.ry) > 0.04 ||
-        Math.abs(1 - tiltRef.current.zoom) > 0.001;
-      return isActiveMotion || zoomStillMoving || tiltStillMoving;
+      return dragRef.current.active || pinchRef.current.active || speedMag > 0.1 || zoomStillMoving;
     };
 
     const tick = () => {
@@ -360,9 +315,14 @@ export function ElysiumPage() {
       running = true;
       rafId = window.requestAnimationFrame(tick);
     };
-    wakeCanvasRef.current = wake;
 
-    velRef.current = { x: -3.0, y: -1.3 };
+    wakeCanvasRef.current = wake;
+    renderNowRef.current = () => {
+      layoutOnce();
+      wake();
+    };
+
+    velRef.current = { x: -2.2, y: -1.0 };
     wake();
 
     const ro = new ResizeObserver(() => wake());
@@ -375,170 +335,224 @@ export function ElysiumPage() {
     };
   }, [slotTracks.length, stageOpen]);
 
-  /** 原生 Touch 手势：始终以系统真实 e.touches 为准，彻底根治缩放后幽灵触点卡死拖动！ */
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement | null)?.closest('[data-canvas-ui="true"]')) return;
-    setHasInteracted(true);
-    const touches = e.touches;
+  /**
+   * 关键修复：直接注册非被动原生 Touch 事件监听器（{ passive: false }）
+   * - 主动 preventDefault() 彻底阻止 Android WebView 在捏合缩放后拦截单指拖拽或触发默认回弹
+   * - 双指缩放使用世界坐标锚点算法，放大/缩小任意倍率后指尖绝对 1:1 粘合不飘移
+   */
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
 
-    if (touches.length >= 2) {
-      const t0 = touches[0];
-      const t1 = touches[1];
-      const dist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
-      dragRef.current.active = false;
-      dragRef.current.mode = 'none';
-      setIsDraggingUI(false);
-      velRef.current = { x: 0, y: 0 };
-      pinchRef.current = {
-        active: true,
-        startDist: dist,
-        startZoom: userZoomTargetRef.current,
-        lastMidX: (t0.clientX + t1.clientX) * 0.5,
-        lastMidY: (t0.clientY + t1.clientY) * 0.5,
-        hadPinch: true,
-        cooldownUntil: performance.now() + 260,
-      };
-      wakeCanvasRef.current();
-      return;
-    }
+    const isUiElement = (target: EventTarget | null) =>
+      Boolean((target as HTMLElement | null)?.closest('[data-canvas-ui="true"]'));
 
-    if (touches.length === 1) {
-      const t0 = touches[0];
-      pinchRef.current.active = false;
-      pinchRef.current.hadPinch = false;
-      dragRef.current = {
-        active: true,
-        mode: 'touch',
-        lastX: t0.clientX,
-        lastY: t0.clientY,
-        movedDist: 0,
-        lastTime: performance.now(),
-      };
-      velRef.current = { x: 0, y: 0 };
-    }
-  };
+    const onTouchStart = (e: TouchEvent) => {
+      if (isUiElement(e.target)) return;
+      markInteracted();
+      const touches = e.touches;
 
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const touches = e.touches;
-
-    if (touches.length >= 2) {
-      const t0 = touches[0];
-      const t1 = touches[1];
-      const dist = Math.max(12, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
-      const midX = (t0.clientX + t1.clientX) * 0.5;
-      const midY = (t0.clientY + t1.clientY) * 0.5;
-
-      if (!pinchRef.current.active) {
+      if (touches.length >= 2) {
+        e.preventDefault();
+        const t0 = touches[0];
+        const t1 = touches[1];
+        const dist = Math.max(16, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        const midX = (t0.clientX + t1.clientX) * 0.5;
+        const midY = (t0.clientY + t1.clientY) * 0.5;
+        dragRef.current.active = false;
+        dragRef.current.mode = 'none';
+        velRef.current = { x: 0, y: 0 };
         pinchRef.current = {
           active: true,
           startDist: dist,
-          startZoom: userZoomTargetRef.current,
+          startZoom: userZoomLiveRef.current,
           lastMidX: midX,
           lastMidY: midY,
-          hadPinch: true,
           cooldownUntil: performance.now() + 260,
         };
-        dragRef.current.active = false;
-        velRef.current = { x: 0, y: 0 };
+        renderNowRef.current();
         return;
       }
 
-      const ratio = dist / Math.max(12, pinchRef.current.startDist);
-      const nextZoom = clampZoom(pinchRef.current.startZoom * ratio);
-      applyZoomTarget(nextZoom);
-
-      // 双指同时平移画布，与指尖保持 1:1 比例跟手
-      const invZ = 1 / Math.max(0.48, nextZoom);
-      camRef.current.x += (midX - pinchRef.current.lastMidX) * invZ;
-      camRef.current.y += (midY - pinchRef.current.lastMidY) * invZ;
-      pinchRef.current.lastMidX = midX;
-      pinchRef.current.lastMidY = midY;
-      pinchRef.current.cooldownUntil = performance.now() + 260;
-      wakeCanvasRef.current();
-      return;
-    }
-
-    if (touches.length === 1) {
-      const t0 = touches[0];
-      // 从双指切回单指瞬间重新锚定坐标，无缝接续拖动零跳变
-      if (pinchRef.current.active || !dragRef.current.active || dragRef.current.mode !== 'touch') {
+      if (touches.length === 1) {
+        const t0 = touches[0];
         pinchRef.current.active = false;
         dragRef.current = {
           active: true,
           mode: 'touch',
+          startX: t0.clientX,
+          startY: t0.clientY,
           lastX: t0.clientX,
           lastY: t0.clientY,
-          movedDist: 24, // 刚结束缩放时不误触发点击
+          movedDist: 0,
           lastTime: performance.now(),
         };
         velRef.current = { x: 0, y: 0 };
+        wakeCanvasRef.current();
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (isUiElement(e.target) && !dragRef.current.active && !pinchRef.current.active) return;
+      const touches = e.touches;
+
+      if (touches.length >= 2) {
+        e.preventDefault();
+        const t0 = touches[0];
+        const t1 = touches[1];
+        const dist = Math.max(16, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+        const midX = (t0.clientX + t1.clientX) * 0.5;
+        const midY = (t0.clientY + t1.clientY) * 0.5;
+
+        if (!pinchRef.current.active) {
+          pinchRef.current = {
+            active: true,
+            startDist: dist,
+            startZoom: userZoomLiveRef.current,
+            lastMidX: midX,
+            lastMidY: midY,
+            cooldownUntil: performance.now() + 260,
+          };
+          dragRef.current.active = false;
+          velRef.current = { x: 0, y: 0 };
+          return;
+        }
+
+        const prevZ = userZoomLiveRef.current;
+        const ratio = dist / Math.max(16, pinchRef.current.startDist);
+        const nextZ = clampZoom(pinchRef.current.startZoom * ratio);
+
+        // 以两指中点作为缩放锚点，放大或缩小时焦点纹丝不动不乱飞
+        const rect = vp.getBoundingClientRect();
+        const relMidX = midX - (rect.left + rect.width * 0.5);
+        const relMidY = midY - (rect.top + rect.height * 0.5);
+        camRef.current.x += relMidX * (1 / nextZ - 1 / prevZ) + (midX - pinchRef.current.lastMidX) / nextZ;
+        camRef.current.y += relMidY * (1 / nextZ - 1 / prevZ) + (midY - pinchRef.current.lastMidY) / nextZ;
+
+        userZoomLiveRef.current = nextZ;
+        userZoomTargetRef.current = nextZ;
+        syncZoomBadge(nextZ);
+        pinchRef.current.lastMidX = midX;
+        pinchRef.current.lastMidY = midY;
+        pinchRef.current.cooldownUntil = performance.now() + 260;
+        renderNowRef.current();
         return;
       }
 
-      const dx = t0.clientX - dragRef.current.lastX;
-      const dy = t0.clientY - dragRef.current.lastY;
-      dragRef.current.lastX = t0.clientX;
-      dragRef.current.lastY = t0.clientY;
-      dragRef.current.movedDist += Math.hypot(dx, dy);
+      if (touches.length === 1) {
+        e.preventDefault();
+        const t0 = touches[0];
 
-      if (dragRef.current.movedDist > 5) {
-        setIsDraggingUI(true);
-        const invZ = 1 / Math.max(0.48, userZoomLiveRef.current);
-        const stepX = dx * invZ;
-        const stepY = dy * invZ;
-        camRef.current.x += stepX;
-        camRef.current.y += stepY;
+        if (pinchRef.current.active || !dragRef.current.active || dragRef.current.mode !== 'touch') {
+          pinchRef.current.active = false;
+          dragRef.current = {
+            active: true,
+            mode: 'touch',
+            startX: t0.clientX,
+            startY: t0.clientY,
+            lastX: t0.clientX,
+            lastY: t0.clientY,
+            movedDist: 28,
+            lastTime: performance.now(),
+          };
+          velRef.current = { x: 0, y: 0 };
+          return;
+        }
 
-        const maxWorldVel = 34 * invZ;
-        velRef.current.x = Math.max(-maxWorldVel, Math.min(maxWorldVel, velRef.current.x * 0.45 + stepX * 0.58));
-        velRef.current.y = Math.max(-maxWorldVel, Math.min(maxWorldVel, velRef.current.y * 0.45 + stepY * 0.58));
-        dragRef.current.lastTime = performance.now();
-        wakeCanvasRef.current();
+        const dx = t0.clientX - dragRef.current.lastX;
+        const dy = t0.clientY - dragRef.current.lastY;
+        dragRef.current.lastX = t0.clientX;
+        dragRef.current.lastY = t0.clientY;
+        dragRef.current.movedDist += Math.hypot(dx, dy);
+
+        if (dragRef.current.movedDist > 4) {
+          const z = Math.max(MIN_ZOOM, userZoomLiveRef.current);
+          const stepX = dx / z;
+          const stepY = dy / z;
+          camRef.current.x += stepX;
+          camRef.current.y += stepY;
+
+          const maxWorldVel = 36 / z;
+          velRef.current.x = Math.max(-maxWorldVel, Math.min(maxWorldVel, velRef.current.x * 0.4 + stepX * 0.62));
+          velRef.current.y = Math.max(-maxWorldVel, Math.min(maxWorldVel, velRef.current.y * 0.4 + stepY * 0.62));
+          dragRef.current.lastTime = performance.now();
+          // 直接在触控回调内即时提交位置，消除 1 帧滞后感
+          renderNowRef.current();
+        }
       }
-    }
-  };
+    };
 
-  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    const touches = e.touches;
-    if (touches.length >= 2) return;
+    const onTouchEnd = (e: TouchEvent) => {
+      const touches = e.touches;
+      if (touches.length >= 2) return;
 
-    if (touches.length === 1) {
-      // 双指抬起一根 -> 平滑无缝转单指拖动，零卡顿
-      const t0 = touches[0];
+      if (touches.length === 1) {
+        const t0 = touches[0];
+        pinchRef.current.active = false;
+        pinchRef.current.cooldownUntil = performance.now() + 260;
+        dragRef.current = {
+          active: true,
+          mode: 'touch',
+          startX: t0.clientX,
+          startY: t0.clientY,
+          lastX: t0.clientX,
+          lastY: t0.clientY,
+          movedDist: 28,
+          lastTime: performance.now(),
+        };
+        velRef.current = { x: 0, y: 0 };
+        wakeCanvasRef.current();
+        return;
+      }
+
       pinchRef.current.active = false;
-      pinchRef.current.cooldownUntil = performance.now() + 260;
-      dragRef.current = {
-        active: true,
-        mode: 'touch',
-        lastX: t0.clientX,
-        lastY: t0.clientY,
-        movedDist: 24,
-        lastTime: performance.now(),
-      };
-      velRef.current = { x: 0, y: 0 };
+      dragRef.current.active = false;
+      dragRef.current.mode = 'none';
+      if (performance.now() - dragRef.current.lastTime > 90) {
+        velRef.current = { x: 0, y: 0 };
+      }
       wakeCanvasRef.current();
-      return;
-    }
+    };
 
-    // 所有手指全部离开：彻底清空全部状态，绝无幽灵触点残留！
-    pinchRef.current.active = false;
-    dragRef.current.active = false;
-    dragRef.current.mode = 'none';
-    setIsDraggingUI(false);
-    if (performance.now() - dragRef.current.lastTime > 95) {
-      velRef.current = { x: 0, y: 0 };
-    }
-    wakeCanvasRef.current();
-  };
+    const onWheelNative = (e: WheelEvent) => {
+      markInteracted();
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const factor = 1 - e.deltaY * 0.0045;
+        applyZoomTarget(userZoomTargetRef.current * factor);
+        return;
+      }
+      const z = Math.max(MIN_ZOOM, userZoomLiveRef.current);
+      velRef.current.x = Math.max(-36 / z, Math.min(36 / z, velRef.current.x - (e.deltaX * 0.22) / z));
+      velRef.current.y = Math.max(-36 / z, Math.min(36 / z, velRef.current.y - (e.deltaY * 0.22) / z));
+      wakeCanvasRef.current();
+    };
 
-  /** 桌面端鼠标拖拽（与移动端原生 Touch 完全解耦，互不冲突） */
+    vp.addEventListener('touchstart', onTouchStart, { passive: false });
+    vp.addEventListener('touchmove', onTouchMove, { passive: false });
+    vp.addEventListener('touchend', onTouchEnd, { passive: true });
+    vp.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    vp.addEventListener('wheel', onWheelNative, { passive: false });
+
+    return () => {
+      vp.removeEventListener('touchstart', onTouchStart);
+      vp.removeEventListener('touchmove', onTouchMove);
+      vp.removeEventListener('touchend', onTouchEnd);
+      vp.removeEventListener('touchcancel', onTouchEnd);
+      vp.removeEventListener('wheel', onWheelNative);
+    };
+  }, [applyZoomTarget, markInteracted, syncZoomBadge]);
+
+  /** 桌面端鼠标拖拽 */
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     if ((e.target as HTMLElement | null)?.closest('[data-canvas-ui="true"]')) return;
-    setHasInteracted(true);
+    markInteracted();
     dragRef.current = {
       active: true,
       mode: 'mouse',
+      startX: e.clientX,
+      startY: e.clientY,
       lastX: e.clientX,
       lastY: e.clientY,
       movedDist: 0,
@@ -556,16 +570,15 @@ export function ElysiumPage() {
     dragRef.current.movedDist += Math.hypot(dx, dy);
 
     if (dragRef.current.movedDist > 4) {
-      setIsDraggingUI(true);
-      const invZ = 1 / Math.max(0.48, userZoomLiveRef.current);
-      const stepX = dx * invZ;
-      const stepY = dy * invZ;
+      const z = Math.max(MIN_ZOOM, userZoomLiveRef.current);
+      const stepX = dx / z;
+      const stepY = dy / z;
       camRef.current.x += stepX;
       camRef.current.y += stepY;
-      velRef.current.x = velRef.current.x * 0.45 + stepX * 0.58;
-      velRef.current.y = velRef.current.y * 0.45 + stepY * 0.58;
+      velRef.current.x = velRef.current.x * 0.42 + stepX * 0.6;
+      velRef.current.y = velRef.current.y * 0.42 + stepY * 0.6;
       dragRef.current.lastTime = performance.now();
-      wakeCanvasRef.current();
+      renderNowRef.current();
     }
   };
 
@@ -573,54 +586,29 @@ export function ElysiumPage() {
     if (dragRef.current.mode !== 'mouse') return;
     dragRef.current.active = false;
     dragRef.current.mode = 'none';
-    setIsDraggingUI(false);
-    if (performance.now() - dragRef.current.lastTime > 95) {
+    if (performance.now() - dragRef.current.lastTime > 90) {
       velRef.current = { x: 0, y: 0 };
     }
     wakeCanvasRef.current();
   };
 
-  /** 桌面端：Ctrl+滚轮 / 触控板双指捏合缩放；普通双指滑动平移画布 */
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    setHasInteracted(true);
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      const factor = 1 - e.deltaY * 0.0045;
-      applyZoomTarget(userZoomTargetRef.current * factor);
-      return;
-    }
-    const invZ = 1 / Math.max(0.5, userZoomLiveRef.current);
-    velRef.current.x = Math.max(-36 * invZ, Math.min(36 * invZ, velRef.current.x - e.deltaX * 0.22 * invZ));
-    velRef.current.y = Math.max(-36 * invZ, Math.min(36 * invZ, velRef.current.y - e.deltaY * 0.22 * invZ));
-    wakeCanvasRef.current();
-  };
-
   const handleTileClick = (track: MusicTrack) => {
-    if (dragRef.current.movedDist > 9 || performance.now() < pinchRef.current.cooldownUntil) return;
+    if (dragRef.current.movedDist > 12 || performance.now() < pinchRef.current.cooldownUntil) return;
     void playTrack(track, displayTracks);
     openElysiumStage();
   };
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#07080d] lg:rounded-[26px] lg:border lg:border-white/10">
-      {/* ==================== 全屏无刘海 · 全向可拖动 + 双指缩放 3D 动感无限画布 ==================== */}
       <div
         ref={viewportRef}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        onWheel={handleWheel}
-        className={cn(
-          'relative min-h-0 flex-1 select-none overflow-hidden touch-none',
-          isDraggingUI ? 'cursor-grabbing' : 'cursor-grab',
-        )}
+        className="relative min-h-0 flex-1 cursor-grab select-none overflow-hidden touch-none overscroll-none active:cursor-grabbing"
       >
-        {/* 顶部无背景浮空切换源微胶囊（自动避开手机状态栏安全区，唱片无缝铺满全屏） */}
+        {/* 顶部无背景浮空切换源微胶囊 */}
         <div
           data-canvas-ui="true"
           style={{
@@ -744,16 +732,11 @@ export function ElysiumPage() {
             </Button>
           </div>
         ) : (
-          <div
-            ref={planeRef}
-            className="absolute inset-0 will-change-transform"
-            style={{ transformOrigin: '50% 50%' }}
-          >
+          <div className="absolute inset-0">
             {CANVAS_SLOTS.map((slot, i) => {
               const track = slotTracks[i];
               if (!track) return null;
               const isPlayingThis = currentTrack?.id === track.id;
-              const isSpot = activeSpotSlot === i;
 
               return (
                 <div
@@ -761,31 +744,23 @@ export function ElysiumPage() {
                   ref={(el) => {
                     tileElsRef.current[i] = el;
                   }}
-                  onMouseEnter={() => setHoveredSlot(i)}
-                  onMouseLeave={() => setHoveredSlot((prev) => (prev === i ? null : prev))}
                   onClick={() => handleTileClick(track)}
                   style={{
                     width: slot.width,
                     height: slot.height,
-                    boxShadow: isSpot
-                      ? `0 24px 56px -10px rgba(0,0,0,0.9), 0 0 38px ${palette.primary}66`
-                      : '0 12px 28px rgba(0,0,0,0.58)',
                   }}
                   className={cn(
-                    'group absolute left-0 top-0 overflow-hidden rounded-[22px] border bg-zinc-950 will-change-transform transition-[border-color,box-shadow] duration-300',
-                    isSpot
-                      ? 'border-white/60 ring-1 ring-sky-300/65'
-                      : 'border-white/12 hover:border-white/35',
+                    'group absolute left-0 top-0 overflow-hidden rounded-[22px] border bg-zinc-950 shadow-[0_14px_30px_rgba(0,0,0,0.6)] will-change-transform',
+                    isPlayingThis
+                      ? 'border-sky-300/75 ring-1 ring-sky-300/50'
+                      : 'border-white/14 hover:border-white/40',
                   )}
                 >
                   <TrackArtwork
                     src={track.artworkUrl}
                     alt={track.title}
                     className="pointer-events-none h-full w-full"
-                    imgClassName={cn(
-                      'transition-transform duration-500',
-                      isSpot ? 'scale-105 brightness-110' : 'brightness-[0.82]',
-                    )}
+                    imgClassName="brightness-[0.9]"
                   />
 
                   <span className="tabular-nums pointer-events-none absolute left-2.5 top-2.5 rounded-md bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/80 backdrop-blur-md">
@@ -802,31 +777,13 @@ export function ElysiumPage() {
                     <p className="truncate text-xs font-bold text-white sm:text-sm">{track.title}</p>
                     <p className="truncate text-[10px] text-white/65">{track.artist}</p>
                   </div>
-
-                  {isSpot && (
-                    <button
-                      type="button"
-                      aria-label={`播放 ${track.title} 并进入全屏舞台`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (dragRef.current.movedDist > 9 || performance.now() < pinchRef.current.cooldownUntil) {
-                          return;
-                        }
-                        void playTrack(track, displayTracks);
-                        openElysiumStage();
-                      }}
-                      className="btn-3d-tactile absolute right-2.5 bottom-2.5 flex h-8 w-8 items-center justify-center rounded-full bg-white text-zinc-950 shadow-xl transition hover:scale-110"
-                    >
-                      <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
-                    </button>
-                  )}
                 </div>
               );
             })}
           </div>
         )}
 
-        {/* 首次进入动态手势指引浮标（3.2 秒自动淡出，精准避开顶部状态栏与换源胶囊） */}
+        {/* 首次进入轻量指引浮标（2.8 秒自动淡出） */}
         <AnimatePresence>
           {!hasInteracted && slotTracks.length > 0 && (
             <motion.div
@@ -840,50 +797,11 @@ export function ElysiumPage() {
             >
               <div className="glass-3d-dock flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[11px] text-white/85">
                 <Move className="h-3.5 w-3.5 text-cyan-300" />
-                <span>单指拖拽浏览 · 双指捏合缩放 · 轻点进舞台</span>
+                <span>单指任意拖拽 · 双指缩放 · 轻点唱片进舞台</span>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* 底部悬浮中心聚光唱片快捷选歌胶囊 */}
-        {spotlightTrack && (
-          <div
-            data-canvas-ui="true"
-            className="pointer-events-none absolute inset-x-3 bottom-3.5 z-30 flex justify-center"
-          >
-            <motion.div
-              key={spotlightTrack.id}
-              initial={{ opacity: 0, y: 8, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="glass-3d-dock pointer-events-auto flex max-w-md items-center gap-3 rounded-full py-1.5 pl-2 pr-2 shadow-2xl"
-            >
-              <TrackArtwork
-                src={spotlightTrack.artworkUrl}
-                alt={spotlightTrack.title}
-                className="h-10 w-10 shrink-0 rounded-full ring-1 ring-white/25"
-              />
-              <div className="min-w-0 flex-1 pr-1">
-                <p className="truncate text-xs font-bold text-white">{spotlightTrack.title}</p>
-                <p className="truncate text-[10px] text-white/60">
-                  {spotlightTrack.artist} · {spotlightTrack.sourceName}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  void playTrack(spotlightTrack, displayTracks);
-                  openElysiumStage();
-                }}
-                className="btn-3d-tactile flex h-8 shrink-0 items-center gap-1 rounded-full bg-white px-3.5 text-[11px] font-bold text-zinc-950 hover:bg-zinc-200"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                播放
-              </button>
-            </motion.div>
-          </div>
-        )}
       </div>
 
       {/* 切换展示音乐源弹窗 */}
@@ -895,7 +813,7 @@ export function ElysiumPage() {
               切换乐土无限画布的音乐源
             </DialogTitle>
             <DialogDescription className="text-xs text-white/55">
-              选择任意平台热榜、已导入插件或已同步的个人 QQ / 网易云歌单，立即重绘整片无限画布
+              选择任意平台热榜、已导入插件或已同步的个人歌单，立即重绘整片无限画布
             </DialogDescription>
           </DialogHeader>
 

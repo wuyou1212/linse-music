@@ -1,17 +1,17 @@
 {
   "repo": "wuyou1212/linse-music",
-  "updatedAt": "2026-12-18T08:00:00Z",
-  "version": "2.8.0",
-  "versionCode": 10,
-  "name": "Linse v2.8.0",
-  "changelog": "1. 修复乐土放大后滑动卡顿与失灵问题\n2. 全面适配汽水音乐（分享歌单直连、桌面网页登录、抖音热歌与青听汽水源 QS）\n3. 设置页同类功能折叠收纳，界面清爽直观\n4. 升级播放舞台底部 6 键播控栏，新增左右滑动「时空视觉切镜」与双击「脉冲心动收藏」\n5. 修复亮屏与息屏播完不自动切歌，新增前台媒体通知栏播控及灵动岛 / 小米澎湃超级岛适配",
-  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.8.0/Linse-v2.8.0.apk",
-  "size": 10226072,
+  "updatedAt": "2026-12-18T16:15:00Z",
+  "version": "2.9.0",
+  "versionCode": 11,
+  "name": "Linse v2.9.0",
+  "changelog": "1. 重构乐土无限画布原生触控引擎与 GPU 视口剔除，彻底修复缩放后拖动卡顿与断触，并移除底部闪动播放弹窗\n2. 升级 Android 原生后台多曲目预加载队列与定时器保活，彻底修复软件在后台时无法自动播下一首\n3. 新增严格同曲指纹校验（强制核对歌名、原唱歌手、时长并过滤翻唱/DJ/片段），杜绝自动换源放错歌\n4. 新增一键手动缓存歌曲到本地功能（音频+封面+歌词持久落盘），曲库新增「已缓存」专区，无网免流直接听\n5. 全面提速起播：并发竞速换源 + 故障源自动熔断 + 直链缓存 + ExoPlayer 500ms 极速首帧开声",
+  "apkUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.9.0/Linse-v2.9.0.apk",
+  "size": 9654025,
   "android": {
-    "versionName": "2.8.0",
-    "versionCode": 10,
-    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.8.0/Linse-v2.8.0.apk",
-    "sizeBytes": 10226072,
-    "notes": "1. 修复乐土放大后滑动卡顿与失灵问题\n2. 全面适配汽水音乐（分享歌单直连、桌面网页登录、抖音热歌与青听汽水源 QS）\n3. 设置页同类功能折叠收纳，界面清爽直观\n4. 升级播放舞台底部 6 键播控栏，新增左右滑动「时空视觉切镜」与双击「脉冲心动收藏」\n5. 修复亮屏与息屏播完不自动切歌，新增前台媒体通知栏播控及灵动岛 / 小米澎湃超级岛适配"
+    "versionName": "2.9.0",
+    "versionCode": 11,
+    "downloadUrl": "https://github.com/wuyou1212/linse-music/releases/download/v2.9.0/Linse-v2.9.0.apk",
+    "sizeBytes": 9654025,
+    "notes": "1. 重构乐土无限画布原生触控引擎与 GPU 视口剔除，彻底修复缩放后拖动卡顿与断触，并移除底部闪动播放弹窗\n2. 升级 Android 原生后台多曲目预加载队列与定时器保活，彻底修复软件在后台时无法自动播下一首\n3. 新增严格同曲指纹校验（强制核对歌名、原唱歌手、时长并过滤翻唱/DJ/片段），杜绝自动换源放错歌\n4. 新增一键手动缓存歌曲到本地功能（音频+封面+歌词持久落盘），曲库新增「已缓存」专区，无网免流直接听\n5. 全面提速起播：并发竞速换源 + 故障源自动熔断 + 直链缓存 + ExoPlayer 500ms 极速首帧开声"
   }
 }
