@@ -36,7 +36,9 @@ import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -778,6 +780,32 @@ public class LinseNativePlugin extends Plugin {
         } catch (Throwable err) {
             call.reject(err.getMessage() != null ? err.getMessage() : "无法打开通知设置");
         }
+    }
+
+    /** 随应用主题动态同步手机顶部状态栏与底部导航条配色及深浅图标（适配瓷韵晨雾等浅色高定主题） */
+    @PluginMethod
+    public void setSystemBarStyle(PluginCall call) {
+        final String bgHex = call.getString("backgroundColor", "#09090B");
+        final boolean lightIcons = Boolean.TRUE.equals(call.getBoolean("lightIcons", false));
+        final Activity activity = getActivity();
+        if (activity == null || activity.isFinishing()) {
+            call.resolve();
+            return;
+        }
+        activity.runOnUiThread(() -> {
+            try {
+                int parsedColor = Color.parseColor(bgHex);
+                android.view.Window window = activity.getWindow();
+                window.setStatusBarColor(parsedColor);
+                window.setNavigationBarColor(parsedColor);
+                WindowInsetsControllerCompat ctrl = WindowCompat.getInsetsController(window, window.getDecorView());
+                if (ctrl != null) {
+                    ctrl.setAppearanceLightStatusBars(lightIcons);
+                    ctrl.setAppearanceLightNavigationBars(lightIcons);
+                }
+            } catch (Throwable ignored) {}
+            call.resolve();
+        });
     }
 
     @PluginMethod

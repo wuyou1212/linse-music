@@ -40,7 +40,7 @@ export function buildDiscoverSourceOptions(params: {
     options.push(opt);
   };
 
-  // 1. 优先展示用户已接入的网易云与 QQ 音乐个人账号及其云端歌单（支持直接在发现/乐土切歌单展示！）
+  // 1. 优先展示用户已接入的网易云、QQ 音乐、汽水音乐个人账号及全部云端歌单（解除原先 4 个歌单截断）
   if (neteaseAccount?.connected) {
     pushOnce({
       id: 'netease_personal',
@@ -49,11 +49,11 @@ export function buildDiscoverSourceOptions(params: {
       platform: 'wy',
       accent: '#fb7185',
     });
-    for (const pl of neteaseAccount.playlists.slice(0, 4)) {
+    for (const pl of neteaseAccount.playlists.slice(0, 50)) {
       pushOnce({
         id: `wy_pl:${pl.id}`,
         label: `云 · ${pl.name}`,
-        badge: `${pl.trackCount || ''}首`,
+        badge: pl.trackCount ? `${pl.trackCount}首` : '歌单',
         platform: 'wy',
         accent: '#f43f5e',
       });
@@ -67,11 +67,11 @@ export function buildDiscoverSourceOptions(params: {
       platform: 'tx',
       accent: '#34d399',
     });
-    for (const pl of qqAccount.playlists.filter((p) => p.trackCount > 0).slice(0, 4)) {
+    for (const pl of qqAccount.playlists.slice(0, 50)) {
       pushOnce({
         id: `qq_pl:${pl.id}`,
         label: `QQ · ${pl.name}`,
-        badge: `${pl.trackCount}首`,
+        badge: pl.trackCount ? `${pl.trackCount}首` : '歌单',
         platform: 'tx',
         accent: '#10b981',
       });
@@ -85,11 +85,11 @@ export function buildDiscoverSourceOptions(params: {
       platform: 'qs',
       accent: '#38bdf8',
     });
-    for (const pl of qishuiAccount.playlists.filter((p) => p.trackCount > 0).slice(0, 4)) {
+    for (const pl of qishuiAccount.playlists.slice(0, 50)) {
       pushOnce({
         id: `qs_pl:${pl.id}`,
         label: `汽水 · ${pl.name}`,
-        badge: `${pl.trackCount}首`,
+        badge: pl.trackCount ? `${pl.trackCount}首` : '歌单',
         platform: 'qs',
         accent: '#06b6d4',
       });

@@ -139,10 +139,10 @@ export function LibraryPage() {
           ? '汽水音乐'
           : 'QQ 音乐';
     const created = await createPlaylist(openedCloudPl.name, `同步自 ${provLabel}`);
-    for (const track of cloudTracks.slice(0, 60).reverse()) {
+    for (const track of [...cloudTracks].reverse()) {
       await addTrackToPlaylist(created.id, track);
     }
-    toast.success(`已克隆「${openedCloudPl.name}」到本地歌单（${Math.min(cloudTracks.length, 60)} 首）`);
+    toast.success(`已克隆「${openedCloudPl.name}」到本地歌单（${cloudTracks.length} 首）`);
   };
 
   const renderCloudSection = (
@@ -210,7 +210,11 @@ export function LibraryPage() {
                   </Badge>
                 </div>
                 <p className="text-xs text-white/55">
-                  {cloudLoading ? '正在同步云端曲目...' : `共加载 ${cloudTracks.length} 首曲目`}
+                  {cloudLoading
+                    ? '正在分页同步云端全量曲目...'
+                    : openedCloudPl.trackCount > cloudTracks.length && cloudTracks.length > 0
+                      ? `已加载全部 ${cloudTracks.length} 首云端曲目（歌单标称 ${openedCloudPl.trackCount} 首，含官方未公开/本地文件）`
+                      : `共加载 ${cloudTracks.length} 首曲目`}
                 </p>
               </div>
             </div>

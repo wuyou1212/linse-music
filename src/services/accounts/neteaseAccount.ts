@@ -233,7 +233,7 @@ export async function fetchNeteasePlaylistTracks(
     url: 'https://music.163.com/api/v6/playlist/detail',
     method: 'POST',
     headers,
-    body: `id=${encodeURIComponent(playlistId)}&n=100&s=0`,
+    body: `id=${encodeURIComponent(playlistId)}&n=1000&s=0`,
     timeout: 10000,
   });
   const json = JSON.parse(resp.body) as {
@@ -243,28 +243,47 @@ export async function fetchNeteasePlaylistTracks(
     };
   };
 
-  const directTracks = json?.playlist?.tracks || [];
-  if (directTracks.length > 0) {
-    return directTracks
-      .slice(0, 80)
-      .map((s) => mapNeteaseSongToTrack(s, 'netease_account', sourceName));
-  }
-
-  // 若接口仅返回 trackIds，批量补拉前 50 首详情
-  const ids = (json?.playlist?.trackIds || []).slice(0, 50).map((t) => ({ id: t.id }));
-  if (ids.length === 0) return [];
-
-  const detailResp = await httpRequest({
-    url: 'https://music.163.com/api/v3/song/detail',
-    method: 'POST',
-    headers,
-    body: `c=${encodeURIComponent(JSON.stringify(ids))}`,
-    timeout: 10000,
-  });
-  const detailJson = JSON.parse(detailResp.body) as { songs?: Array<Record<string, unknown>> };
-  return (detailJson?.songs || []).map((s) =>
+  const directTracks = (json?.playlist?.tracks || []).map((s) =>
     mapNeteaseSongToTrack(s, 'netease_account', sourceName),
   );
+  const allTrackIds = json?.playlist?.trackIds || [];
+
+  // 若接口返回的 trackIds 数量多于直接附带的 tracks（例如未登录或大歌单仅附带前 10~20 首），自动分批补齐完整曲目（上限 600 首）
+  if (allTrackIds.length > directTracks.length) {
+    const existingIds = new Set(directTracks.map((t) => t.rawId));
+    const missingIds = allTrackIds
+      .slice(0, 600)
+      .filter((t) => !existingIds.has(String(t.id)))
+      .map((t) => ({ id: t.id }));
+
+    const merged = [...directTracks];
+    const chunkSize = 200;
+    for (let i = 0; i < missingIds.length; i += chunkSize) {
+      const batch = missingIds.slice(i, i + chunkSize);
+      try {
+        const detailResp = await httpRequest({
+          url: 'https://music.163.com/api/v3/song/detail',
+          method: 'POST',
+          headers,
+          body: `c=${encodeURIComponent(JSON.stringify(batch))}`,
+          timeout: 10000,
+        });
+        const detailJson = JSON.parse(detailResp.body) as { songs?: Array<Record<string, unknown>> };
+        for (const s of detailJson?.songs || []) {
+          const mapped = mapNeteaseSongToTrack(s, 'netease_account', sourceName);
+          if (!existingIds.has(mapped.rawId)) {
+            existingIds.add(mapped.rawId);
+            merged.push(mapped);
+          }
+        }
+      } catch {
+        break;
+      }
+    }
+    if (merged.length > 0) return merged;
+  }
+
+  return directTracks;
 }
 
 /** 获取网易云个人每日推荐（需要 Cookie，无 Cookie 时自动回退个人喜欢歌单或热歌榜） */
@@ -290,9 +309,7 @@ export async function fetchNeteaseDiscoverTracks(
       };
       const daily = json?.data?.dailySongs || json?.recommend || [];
       if (daily.length > 0) {
-        return daily
-          .slice(0, 24)
-          .map((s) => mapNeteaseSongToTrack(s, 'netease_account', '网易云 · 每日推荐'));
+        return daily.map((s) => mapNeteaseSongToTrack(s, 'netease_account', '网易云 · 每日推荐'));
       }
     } catch {
       // 回退到用户喜欢的音乐或热歌榜
@@ -307,7 +324,7 @@ export async function fetchNeteaseDiscoverTracks(
         account.cookie,
         `网易云 · ${likedPl.name}`,
       );
-      if (tracks.length > 0) return tracks.slice(0, 24);
+      if (tracks.length > 0) return tracks;
     } catch {
       // ignore
     }

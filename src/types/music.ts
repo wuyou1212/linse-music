@@ -44,6 +44,17 @@ export type RepeatMode = 'off' | 'all' | 'one';
 /** 精简 4 大核心入口：发现（按源切换 3D 唱片阁）/ 乐土 / 曲库 / 设置（含账号直连与全网音源） */
 export type NavTab = 'discover' | 'elysium' | 'library' | 'settings';
 
+/** 八大高定应用外观主题（4 套高雅浅色 + 4 套氛围深色） */
+export type AppThemeId =
+  | 'porcelain_mist'
+  | 'warm_parchment'
+  | 'sakura_silk'
+  | 'celadon_jade'
+  | 'midnight_sapphire'
+  | 'emerald_velvet'
+  | 'amber_vinyl'
+  | 'obsidian_prism';
+
 export interface MusicTrack {
   id: string;
   rawId: string;
@@ -202,6 +213,7 @@ export interface PaletteColors {
 }
 
 export interface AppSettings {
+  appTheme?: AppThemeId;
   elysiumMode: ElysiumMode;
   elysiumFilter: ElysiumFilter;
   elysiumBlurStyle: ElysiumBlurStyle;

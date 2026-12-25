@@ -1,18 +1,32 @@
 <!doctype html>
-<html lang="zh-CN" class="dark">
+<html lang="zh-CN" data-theme="porcelain_mist" data-theme-mode="light" class="light">
   <head>
     <meta charset="UTF-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#09090b" />
+    <meta name="theme-color" content="#F2F5FA" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" type="image/png" href="/icon.png" />
     <title>Linse · 3D 空间音乐空间</title>
+    <script>
+      (function () {
+        try {
+          var id = localStorage.getItem('linse_app_theme_v1') || 'porcelain_mist';
+          var darkIds = { midnight_sapphire: 1, emerald_velvet: 1, amber_vinyl: 1, obsidian_prism: 1 };
+          var mode = darkIds[id] ? 'dark' : 'light';
+          var r = document.documentElement;
+          r.setAttribute('data-theme', id);
+          r.setAttribute('data-theme-mode', mode);
+          r.classList.toggle('dark', mode === 'dark');
+          r.classList.toggle('light', mode === 'light');
+        } catch (e) {}
+      })();
+    </script>
   </head>
-  <body class="bg-[#09090b] text-zinc-50 antialiased selection:bg-cyan-400/25 selection:text-cyan-100 overflow-hidden">
+  <body class="antialiased overflow-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

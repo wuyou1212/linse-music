@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -66,6 +66,11 @@ export function DiscoverPage() {
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
 
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(120);
+
+  useEffect(() => {
+    setVisibleLimit(120);
+  }, [discoverSourceId]);
 
   const activePlugins = plugins.filter((p) => p.enabled && p.status === 'ready');
 
@@ -345,7 +350,7 @@ export function DiscoverPage() {
               </div>
             ) : searchResults.length > 0 ? (
               <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
-                {searchResults.slice(0, 40).map((track, idx) => (
+                {searchResults.slice(0, 100).map((track, idx) => (
                   <TrackRow
                     key={track.id}
                     track={track}
@@ -398,16 +403,30 @@ export function DiscoverPage() {
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
-              {discoverTracks.slice(0, 24).map((track, idx) => (
-                <TrackRow
-                  key={track.id}
-                  track={track}
-                  index={idx}
-                  contextList={discoverTracks}
-                />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 gap-2.5 lg:grid-cols-2">
+                {discoverTracks.slice(0, visibleLimit).map((track, idx) => (
+                  <TrackRow
+                    key={track.id}
+                    track={track}
+                    index={idx}
+                    contextList={discoverTracks}
+                  />
+                ))}
+              </div>
+              {discoverTracks.length > visibleLimit && (
+                <div className="flex justify-center pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setVisibleLimit(discoverTracks.length)}
+                    className="glass-3d-dock h-9 rounded-full border-white/15 px-5 text-xs font-medium text-white hover:border-cyan-400/50 hover:text-cyan-200"
+                  >
+                    展开剩余 {discoverTracks.length - visibleLimit} 首（共 {discoverTracks.length} 首）
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </section>
       </BlurFade>

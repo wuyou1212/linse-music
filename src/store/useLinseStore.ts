@@ -38,8 +38,14 @@ import { importSheetViaMusicFree } from '@/services/plugins/musicFreeRuntime';
 import { fetchDiscoverTracksBySource } from '@/services/sources/sourceDiscoverFeed';
 import { convertNativeFileSrc, isNativeApp, LinseNative } from '@/services/httpBridge';
 import { prefetchBiliRuntime } from '@/services/sources/bilibiliSource';
+import {
+  applyAppTheme,
+  DEFAULT_APP_THEME,
+  getAppThemeById,
+} from '@/services/themePresets';
 import type {
   AppSettings,
+  AppThemeId,
   CachedTrackEntry,
   CloudPlaylistSummary,
   ConnectedAccount,
@@ -81,7 +87,24 @@ export const EQ_PRESETS: Record<string, { label: string; bands: number[] }> = {
   night_soft: { label: '深夜柔和', bands: [3.0, 1.5, -1.0, -2.0, -3.0] },
 };
 
+const THEME_STORAGE_KEY = 'linse_app_theme_v1';
+
+function readThemeSync(): AppThemeId {
+  try {
+    const raw = localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw) return getAppThemeById(raw).id;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_APP_THEME;
+}
+
+const INITIAL_BOOT_THEME = readThemeSync();
+// 启动即同步挂载已保存的主题色（零闪烁告别纯黑冷启动）
+applyAppTheme(INITIAL_BOOT_THEME);
+
 const DEFAULT_SETTINGS: AppSettings = {
+  appTheme: INITIAL_BOOT_THEME,
   elysiumMode: 'fluid_wave',
   elysiumFilter: 'ai_dark',
   elysiumBlurStyle: 'fluid',
@@ -276,6 +299,7 @@ interface LinseStore {
 
   // 设置与备份
   settings: AppSettings;
+  setAppTheme: (themeId: AppThemeId) => Promise<void>;
   updateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   updateSubsonic: (patch: Partial<SubsonicConfig>) => Promise<void>;
   applyEqPreset: (presetKey: string) => Promise<void>;
@@ -1584,11 +1608,18 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
     const mergedSettings: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...(savedSettings || {}),
+      appTheme: getAppThemeById(savedSettings?.appTheme || INITIAL_BOOT_THEME).id,
       subsonic: {
         ...DEFAULT_SETTINGS.subsonic,
         ...(savedSettings?.subsonic || {}),
       },
     };
+    applyAppTheme(mergedSettings.appTheme);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, mergedSettings.appTheme || DEFAULT_APP_THEME);
+    } catch {
+      // ignore
+    }
 
     const wyAcct = cachedWy || (idbWy?.connected ? idbWy : null);
     const qqAcct = cachedQq || (idbQq?.connected ? idbQq : null);
@@ -2013,6 +2044,17 @@ export const useLinseStore = create<LinseStore>((setState, getState) => {
   },
 
   settings: DEFAULT_SETTINGS,
+
+  setAppTheme: async (themeId) => {
+    const theme = applyAppTheme(themeId);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme.id);
+    } catch {
+      // ignore
+    }
+    await getState().updateSettings({ appTheme: theme.id });
+    toast.success(`已切换主题：${theme.name}（${theme.mode === 'light' ? '浅色高定' : '暗夜画廊'}）`);
+  },
 
   updateSettings: async (patch) => {
     const next = { ...getState().settings, ...patch };

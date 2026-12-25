@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { buildDiscoverSourceOptions } from '@/services/sources/sourceDiscoverFeed';
+import { getAppThemeById } from '@/services/themePresets';
 import { useLinseStore } from '@/store/useLinseStore';
 import type { MusicTrack } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -104,6 +105,9 @@ export function ElysiumPage() {
   const qqAccount = useLinseStore((s) => s.qqAccount);
   const qishuiAccount = useLinseStore((s) => s.qishuiAccount);
   const palette = useLinseStore((s) => s.palette);
+  const appThemeId = useLinseStore((s) => s.settings.appTheme);
+  const activeTheme = getAppThemeById(appThemeId);
+  const isLightTheme = activeTheme.mode === 'light';
 
   const selectDiscoverSource = useLinseStore((s) => s.selectDiscoverSource);
   const refreshDiscover = useLinseStore((s) => s.refreshDiscover);
@@ -599,7 +603,10 @@ export function ElysiumPage() {
   };
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#07080d] lg:rounded-[26px] lg:border lg:border-white/10">
+    <div
+      className="relative flex h-full w-full flex-col overflow-hidden transition-colors duration-300 lg:rounded-[26px] lg:border lg:border-white/10"
+      style={{ backgroundColor: activeTheme.bgHex }}
+    >
       <div
         ref={viewportRef}
         onMouseDown={handleMouseDown}
@@ -626,10 +633,12 @@ export function ElysiumPage() {
                   type="button"
                   onClick={() => void selectDiscoverSource(opt.id)}
                   className={cn(
-                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-medium backdrop-blur-xl transition',
+                    'flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold backdrop-blur-xl transition',
                     active
-                      ? 'border-white/45 bg-white/92 text-zinc-950 shadow-[0_6px_18px_rgba(0,0,0,0.45)]'
-                      : 'border-white/12 bg-black/45 text-white/75 hover:border-white/30 hover:text-white',
+                      ? 'border-white/45 bg-white/92 text-zinc-950 shadow-[0_6px_18px_rgba(0,0,0,0.28)]'
+                      : isLightTheme
+                        ? 'border-black/12 bg-white/88 text-[var(--linse-ink)] shadow-sm hover:bg-white'
+                        : 'border-white/14 bg-black/50 text-white/80 hover:border-white/30 hover:text-white',
                   )}
                 >
                   <span
@@ -699,10 +708,11 @@ export function ElysiumPage() {
 
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-30"
+          className="pointer-events-none absolute inset-0 opacity-35"
           style={{
-            backgroundImage:
-              'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.14) 1px, transparent 0)',
+            backgroundImage: isLightTheme
+              ? 'radial-gradient(circle at 1px 1px, rgba(15,23,42,0.14) 1px, transparent 0)'
+              : 'radial-gradient(circle at 1px 1px, rgba(255,255,255,0.14) 1px, transparent 0)',
             backgroundSize: '36px 36px',
           }}
         />
@@ -710,7 +720,9 @@ export function ElysiumPage() {
           aria-hidden="true"
           className="pointer-events-none absolute inset-0"
           style={{
-            background: `radial-gradient(circle at 50% 48%, ${palette.primary}22 0%, rgba(7,8,13,0.12) 44%, rgba(7,8,13,0.88) 96%)`,
+            background: isLightTheme
+              ? `radial-gradient(circle at 50% 48%, ${activeTheme.auraColors[0]}2c 0%, transparent 58%, ${activeTheme.bgHex}88 98%)`
+              : `radial-gradient(circle at 50% 48%, ${palette.primary}22 0%, transparent 46%, ${activeTheme.bgHex}e6 96%)`,
           }}
         />
 
@@ -750,7 +762,10 @@ export function ElysiumPage() {
                     height: slot.height,
                   }}
                   className={cn(
-                    'group absolute left-0 top-0 overflow-hidden rounded-[22px] border bg-zinc-950 shadow-[0_14px_30px_rgba(0,0,0,0.6)] will-change-transform',
+                    'group absolute left-0 top-0 overflow-hidden rounded-[22px] border bg-zinc-950 will-change-transform',
+                    isLightTheme
+                      ? 'shadow-[0_14px_30px_rgba(15,23,42,0.18)]'
+                      : 'shadow-[0_14px_30px_rgba(0,0,0,0.6)]',
                     isPlayingThis
                       ? 'border-sky-300/75 ring-1 ring-sky-300/50'
                       : 'border-white/14 hover:border-white/40',
@@ -763,19 +778,19 @@ export function ElysiumPage() {
                     imgClassName="brightness-[0.9]"
                   />
 
-                  <span className="tabular-nums pointer-events-none absolute left-2.5 top-2.5 rounded-md bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/80 backdrop-blur-md">
+                  <span className="linse-media-overlay tabular-nums pointer-events-none absolute left-2.5 top-2.5 rounded-md bg-black/55 px-1.5 py-0.5 font-mono text-[9px] text-white/90 backdrop-blur-md">
                     {String((slot.trackOffset % displayTracks.length) + 1).padStart(2, '0')}
                   </span>
 
                   {isPlayingThis && isPlaying && (
-                    <span className="pointer-events-none absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-sky-400 text-zinc-950 shadow-lg">
+                    <span className="linse-media-overlay pointer-events-none absolute right-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-sky-400 text-zinc-950 shadow-lg">
                       <Waves className="h-3.5 w-3.5 animate-pulse" />
                     </span>
                   )}
 
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/48 to-transparent p-3 pt-9">
+                  <div className="linse-media-overlay pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/92 via-black/48 to-transparent p-3 pt-9">
                     <p className="truncate text-xs font-bold text-white sm:text-sm">{track.title}</p>
-                    <p className="truncate text-[10px] text-white/65">{track.artist}</p>
+                    <p className="truncate text-[10px] text-white/75">{track.artist}</p>
                   </div>
                 </div>
               );

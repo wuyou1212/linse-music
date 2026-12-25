@@ -120,7 +120,7 @@ export function FoliaPlayerBar() {
               isLive={currentTrack.isLive}
               className="h-full w-full"
             />
-            <div className="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
+            <div className="linse-media-overlay absolute inset-0 flex items-center justify-center bg-black/45 opacity-0 transition group-hover:opacity-100">
               <Sparkles className="h-4 w-4 text-cyan-200" />
             </div>
           </div>

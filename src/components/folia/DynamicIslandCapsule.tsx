@@ -118,7 +118,7 @@ export function DynamicIslandCapsule() {
           layout
           transition={{ type: 'spring', stiffness: 420, damping: 32 }}
           className={cn(
-            'pointer-events-auto relative overflow-hidden border border-white/15 bg-[#06070B]/92 shadow-[0_14px_42px_rgba(0,0,0,0.72)] backdrop-blur-2xl',
+            'linse-media-overlay pointer-events-auto relative overflow-hidden border border-white/15 bg-[#06070B]/92 text-white shadow-[0_14px_42px_rgba(0,0,0,0.72)] backdrop-blur-2xl',
             expanded
               ? 'w-full max-w-[366px] rounded-[30px] p-4'
               : cn(

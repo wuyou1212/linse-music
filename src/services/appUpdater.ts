@@ -1,8 +1,8 @@
 import { httpRequest } from '@/services/httpBridge';
 
 /** 当前客户端内置版本号（与 android/app/build.gradle 保持同步） */
-export const APP_VERSION = '3.0.0';
-export const APP_VERSION_CODE = 12;
+export const APP_VERSION = '3.1.0';
+export const APP_VERSION_CODE = 13;
 
 /** 默认绑定云端 GitHub 仓库（与「图书馆」wuyou1212/library 同款自动发版方案） */
 export const DEFAULT_GITHUB_REPO = 'wuyou1212/linse-music';

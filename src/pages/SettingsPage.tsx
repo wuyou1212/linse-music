@@ -21,6 +21,7 @@ import {
   Languages,
   Link2,
   Loader2,
+  Palette,
   Play,
   PlugZap,
   RefreshCw,
@@ -50,9 +51,11 @@ import {
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { AccountConnectCards } from '@/components/accounts/AccountConnectCards';
 import { ChinaAppUpdateCard } from '@/components/settings/ChinaAppUpdateCard';
+import { ThemeGalleryPicker } from '@/components/settings/ThemeGalleryPicker';
 import { AudioEffectsDialog } from '@/components/folia/StageDialogs';
 import { APP_VERSION } from '@/services/appUpdater';
 import { isNativeApp, LinseNative } from '@/services/httpBridge';
+import { getAppThemeById } from '@/services/themePresets';
 import { useLinseStore } from '@/store/useLinseStore';
 import type { InstalledPlugin, MusicTrack, QualityLevel } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -61,7 +64,13 @@ const QUALITIES: QualityLevel[] = ['128k', '320k', 'flac', 'flac24bit'];
 const RATES = [0.75, 1, 1.25, 1.5, 2];
 const SLEEP_MINUTES = [15, 30, 60];
 
-type SettingsSectionKey = 'accounts' | 'plugins' | 'downloads' | 'audioVisual' | 'updateAbout';
+type SettingsSectionKey =
+  | 'appearance'
+  | 'accounts'
+  | 'plugins'
+  | 'downloads'
+  | 'audioVisual'
+  | 'updateAbout';
 
 const FORMAT_META: Record<InstalledPlugin['format'], { label: string; colorClass: string }> = {
   lx: {
@@ -204,12 +213,15 @@ export function SettingsPage() {
   const importLocalFolderNative = useLinseStore((s) => s.importLocalFolderNative);
 
   const [openSections, setOpenSections] = useState<Record<SettingsSectionKey, boolean>>({
+    appearance: true,
     accounts: true,
     plugins: false,
     downloads: false,
     audioVisual: false,
     updateAbout: false,
   });
+
+  const activeTheme = getAppThemeById(settings.appTheme);
 
   const [urlInput, setUrlInput] = useState('');
   const [pasteInput, setPasteInput] = useState('');
@@ -298,6 +310,21 @@ export function SettingsPage() {
             v{APP_VERSION}
           </Badge>
         </div>
+      </BlurFade>
+
+      {/* ==================== 分组 0：外观与高定主题画廊（8 套浅色/暗夜艺术主题） ==================== */}
+      <BlurFade delay={0.025} duration={0.28}>
+        <SettingsAccordionCard
+          title="外观与主题画廊"
+          subtitle="8 套高定艺术主题 · 4 套明朗浅色画廊 + 4 套深邃暗夜丝绒"
+          badge={`${activeTheme.name} · ${activeTheme.mode === 'light' ? '浅色' : '暗夜'}`}
+          badgeTone="cyan"
+          icon={<Palette className="h-4.5 w-4.5 text-cyan-300" />}
+          open={openSections.appearance}
+          onToggle={() => toggleSection('appearance')}
+        >
+          <ThemeGalleryPicker />
+        </SettingsAccordionCard>
       </BlurFade>
 
       {/* ==================== 分组 1：个人音乐账号（网易云 / QQ 音乐 / 汽水音乐） ==================== */}

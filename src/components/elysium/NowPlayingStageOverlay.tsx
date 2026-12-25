@@ -43,6 +43,8 @@ import {
 import { FluidMarbleShader } from '@/components/elysium/FluidMarbleShader';
 import { ElysiumVectorCanvas } from '@/components/elysium/ElysiumVectorCanvas';
 import { ElysiumStageRenderer } from '@/components/elysium/ElysiumStageRenderer';
+import { isNativeApp, LinseNative } from '@/services/httpBridge';
+import { applyAppTheme } from '@/services/themePresets';
 import { EQ_PRESETS, useLinseStore } from '@/store/useLinseStore';
 import type { ElysiumFilter, ElysiumMode } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -162,6 +164,19 @@ export function NowPlayingStageOverlay() {
   useEffect(() => {
     setScrubSec(null);
   }, [currentTrack?.id]);
+
+  // 全屏流体暗夜舞台展开时将原生状态栏切为暗色图标白字，收起后立即恢复当前所选主题的状态栏样式
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    if (stageOpen) {
+      void LinseNative.setSystemBarStyle({
+        backgroundColor: '#0A0D14',
+        lightIcons: false,
+      }).catch(() => {});
+    } else {
+      applyAppTheme(settings.appTheme);
+    }
+  }, [stageOpen, settings.appTheme]);
 
   useEffect(() => {
     return () => {
@@ -308,7 +323,7 @@ export function NowPlayingStageOverlay() {
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.95 }}
           transition={{ type: 'spring', stiffness: 260, damping: 28 }}
-          className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#0a0d14] safe-top safe-bottom"
+          className="linse-stage-immersive fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#0a0d14] text-white safe-top safe-bottom"
         >
           {/* WebGL 实时大理石烟雾流体着色器 */}
           <FluidMarbleShader

@@ -1,18 +1,27 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimateUIProvider } from '@animate-ui/react/provider';
 import { ReducedMotionConfig } from '@animate-ui/react/utils/motion';
 import {
   Disc3,
   Library,
+  Palette,
   Search,
   Settings,
   Sparkles,
 } from 'lucide-react';
 import { Toaster, toast } from 'sonner';
 import { isNativeApp, LinseNative } from '@/services/httpBridge';
+import { getAppThemeById } from '@/services/themePresets';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Badge } from '@/components/ui/badge';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { FluidAuraBackdrop } from '@/components/folia/FluidAuraBackdrop';
 import { DynamicIslandCapsule } from '@/components/folia/DynamicIslandCapsule';
 import { FoliaPlayerBar } from '@/components/folia/FoliaPlayerBar';
@@ -20,6 +29,7 @@ import { QueueDialog } from '@/components/folia/StageDialogs';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { NowPlayingStageOverlay } from '@/components/elysium/NowPlayingStageOverlay';
 import { StartupUpdatePrompt } from '@/components/settings/StartupUpdatePrompt';
+import { ThemeGalleryPicker } from '@/components/settings/ThemeGalleryPicker';
 import { DiscoverPage } from '@/pages/DiscoverPage';
 import { ElysiumPage } from '@/pages/ElysiumPage';
 import { LibraryPage } from '@/pages/LibraryPage';
@@ -54,7 +64,10 @@ function LinseShell() {
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
   const initApp = useLinseStore((s) => s.initApp);
 
+  const [themeDialogOpen, setThemeDialogOpen] = useState(false);
   const lastBackPressRef = useRef<number>(0);
+  const activeTheme = getAppThemeById(settings.appTheme);
+  const isLightTheme = activeTheme.mode === 'light';
 
   useEffect(() => {
     void initApp();
@@ -154,7 +167,12 @@ function LinseShell() {
   );
 
   return (
-    <div className="relative flex h-full w-full overflow-hidden text-zinc-50">
+    <div
+      className={cn(
+        'relative flex h-full w-full overflow-hidden',
+        isLightTheme ? 'text-[var(--linse-ink)]' : 'text-zinc-50',
+      )}
+    >
       {/* 全视口专辑流体光晕 + 悬浮微粒背景 */}
       <FluidAuraBackdrop />
 
@@ -170,16 +188,27 @@ function LinseShell() {
         <aside className="glass-3d-slab hidden w-64 shrink-0 flex-col justify-between rounded-[28px] p-4 lg:flex">
             <div className="space-y-6">
               {/* 品牌标识（采用全新磨砂光学叶瓣图标，署名阿良木） */}
-              <div className="flex items-center gap-3 px-2 pt-1">
-                <img
-                  src="/icon.png"
-                  alt="Linse"
-                  className="h-11 w-11 rounded-2xl border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.6)]"
-                />
-                <div>
-                  <p className="text-base font-bold tracking-tight text-white">Linse</p>
-                  <p className="text-[11px] text-white/50">by 阿良木</p>
+              <div className="flex items-center justify-between gap-2 px-2 pt-1">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/icon.png"
+                    alt="Linse"
+                    className="h-11 w-11 rounded-2xl border border-white/20 shadow-[0_10px_28px_rgba(0,0,0,0.35)]"
+                  />
+                  <div>
+                    <p className="text-base font-bold tracking-tight text-white">Linse</p>
+                    <p className="text-[11px] text-white/50">by 阿良木</p>
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  title={`切换外观主题（当前：${activeTheme.name}）`}
+                  aria-label="切换外观主题"
+                  onClick={() => setThemeDialogOpen(true)}
+                  className="glass-3d-dock flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-cyan-200 transition hover:scale-105 active:scale-95"
+                >
+                  <Palette className="h-4 w-4" />
+                </button>
               </div>
 
               {/* 4 栏精简 3D 导航 */}
@@ -371,6 +400,15 @@ function LinseShell() {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  aria-label="切换外观主题"
+                  title={`切换主题（当前：${activeTheme.name}）`}
+                  onClick={() => setThemeDialogOpen(true)}
+                  className="glass-3d-dock flex h-9 w-9 items-center justify-center rounded-full text-cyan-200 transition active:scale-95"
+                >
+                  <Palette className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
                   aria-label="快捷全网搜索"
                   onClick={() => {
                     const st = useLinseStore.getState();
@@ -487,23 +525,50 @@ function LinseShell() {
       {/* 全局待播队列弹窗 */}
       <QueueDialog />
 
+      {/* 快捷 8 主题切换画廊弹窗（首页与桌面端侧栏一键直达） */}
+      <Dialog open={themeDialogOpen} onOpenChange={setThemeDialogOpen}>
+        <DialogContent className="glass-3d-slab max-h-[82vh] max-w-lg overflow-y-auto border-white/15 text-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Palette className="h-4 w-4 text-cyan-300" />
+              外观与高定主题画廊
+            </DialogTitle>
+            <DialogDescription className="text-xs text-white/55">
+              4 套明朗浅色艺术画廊 + 4 套深邃暗夜丝绒主题，点选即刻实时换肤
+            </DialogDescription>
+          </DialogHeader>
+          <ThemeGalleryPicker compact />
+        </DialogContent>
+      </Dialog>
+
       {/* 启动自动检查更新弹窗 */}
       <StartupUpdatePrompt />
 
-      {/* 玻璃质感全局消息提醒（自动避开手机状态栏与灵动岛胶囊） */}
+      {/* 玻璃质感全局消息提醒（自动避开手机状态栏与灵动岛胶囊，并随浅/深主题自动换肤） */}
       <Toaster
-        theme="dark"
+        theme={activeTheme.mode}
         position="top-center"
         toastOptions={{
-          style: {
-            marginTop: showDynamicIsland
-              ? 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 50px)'
-              : 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
-            background: 'rgba(15, 17, 26, 0.9)',
-            backdropFilter: 'blur(24px)',
-            border: '1px solid rgba(255,255,255,0.16)',
-            color: '#fafafa',
-          },
+          style: isLightTheme
+            ? {
+                marginTop: showDynamicIsland
+                  ? 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 50px)'
+                  : 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
+                background: 'rgba(255, 255, 255, 0.92)',
+                backdropFilter: 'blur(24px)',
+                border: '1px solid rgba(15, 23, 42, 0.12)',
+                color: activeTheme.previewInk,
+                boxShadow: '0 14px 36px -10px rgba(15, 23, 42, 0.18)',
+              }
+            : {
+                marginTop: showDynamicIsland
+                  ? 'calc(max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px)) + 50px)'
+                  : 'max(env(safe-area-inset-top, 0px), var(--linse-safe-top, 0px))',
+                background: 'rgba(15, 17, 26, 0.9)',
+                backdropFilter: 'blur(24px)',
+                border: '1px solid rgba(255,255,255,0.16)',
+                color: '#fafafa',
+              },
         }}
       />
     </div>

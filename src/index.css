@@ -22,14 +22,368 @@
   --destructive: oklch(0.62 0.22 25);
   --destructive-foreground: oklch(0.98 0.004 264);
   --border: oklch(1 0 0 / 0.12);
-  --input: oklch(1 0 0 / 0.14);
+  --input: oklch(1 0 0 / 0.16);
   --ring: oklch(0.79 0.14 210 / 0.58);
   --radius: 1rem;
+  --linse-bg: #09090b;
+  --linse-ink: #fafafa;
+  --linse-ink-rgb: 250, 250, 250;
   --linse-accent-1: #22d3ee;
   --linse-accent-2: #818cf8;
   --linse-accent-3: #f472b6;
+  --linse-theme-accent: #22d3ee;
+  --linse-theme-accent-deep: #67e8f9;
+  --linse-theme-accent-rgb: 34, 211, 238;
   --linse-safe-top: env(safe-area-inset-top, 0px);
   --linse-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --linse-slab-bg: linear-gradient(
+    152deg,
+    rgba(255, 255, 255, 0.095) 0%,
+    rgba(19, 21, 32, 0.62) 38%,
+    rgba(11, 12, 20, 0.78) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.08) 0%,
+    rgba(20, 22, 34, 0.52) 48%,
+    rgba(13, 14, 23, 0.68) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(30, 33, 48, 0.78) 0%,
+    rgba(14, 16, 25, 0.86) 100%
+  );
+  --linse-surface-border: rgba(255, 255, 255, 0.13);
+  --linse-surface-border-top: rgba(255, 255, 255, 0.24);
+  --linse-surface-border-bottom: rgba(0, 0, 0, 0.45);
+  --linse-slab-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
+    0 22px 50px -12px rgba(0, 0, 0, 0.68),
+    0 6px 18px rgba(0, 0, 0, 0.35);
+  --linse-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 16px 36px -10px rgba(0, 0, 0, 0.58);
+  --linse-dock-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.2),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.45),
+    0 24px 56px -10px rgba(0, 0, 0, 0.76);
+  --linse-cta-bg: #ffffff;
+  --linse-cta-fg: #09090b;
+}
+
+/* ==================== 4 套高定暗夜画廊专属材质 ==================== */
+
+html[data-theme="midnight_sapphire"] {
+  --linse-bg: #0a1328;
+  --linse-theme-accent: #38bdf8;
+  --linse-theme-accent-deep: #7dd3fc;
+  --linse-theme-accent-rgb: 56, 189, 248;
+  --primary: #38bdf8;
+  --ring: rgba(56, 189, 248, 0.55);
+  --linse-slab-bg: linear-gradient(
+    152deg,
+    rgba(125, 211, 252, 0.13) 0%,
+    rgba(19, 34, 68, 0.72) 42%,
+    rgba(10, 19, 40, 0.86) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(147, 197, 253, 0.1) 0%,
+    rgba(21, 37, 72, 0.6) 48%,
+    rgba(12, 22, 46, 0.76) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(26, 46, 88, 0.84) 0%,
+    rgba(12, 22, 46, 0.92) 100%
+  );
+  --linse-surface-border: rgba(147, 197, 253, 0.2);
+  --linse-surface-border-top: rgba(186, 230, 253, 0.34);
+  --linse-surface-border-bottom: rgba(4, 10, 26, 0.6);
+}
+
+html[data-theme="emerald_velvet"] {
+  --linse-bg: #081b17;
+  --linse-theme-accent: #34d399;
+  --linse-theme-accent-deep: #6ee7b7;
+  --linse-theme-accent-rgb: 52, 211, 153;
+  --primary: #34d399;
+  --ring: rgba(52, 211, 153, 0.52);
+  --linse-slab-bg: linear-gradient(
+    152deg,
+    rgba(110, 231, 183, 0.12) 0%,
+    rgba(14, 44, 37, 0.72) 42%,
+    rgba(7, 25, 21, 0.86) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(110, 231, 183, 0.09) 0%,
+    rgba(16, 48, 40, 0.62) 48%,
+    rgba(8, 28, 23, 0.78) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(18, 56, 46, 0.84) 0%,
+    rgba(8, 28, 23, 0.92) 100%
+  );
+  --linse-surface-border: rgba(110, 231, 183, 0.18);
+  --linse-surface-border-top: rgba(167, 243, 208, 0.32);
+  --linse-surface-border-bottom: rgba(3, 14, 11, 0.62);
+}
+
+html[data-theme="amber_vinyl"] {
+  --linse-bg: #18100c;
+  --linse-theme-accent: #f59e0b;
+  --linse-theme-accent-deep: #fcd34d;
+  --linse-theme-accent-rgb: 245, 158, 11;
+  --primary: #f59e0b;
+  --ring: rgba(245, 158, 11, 0.54);
+  --linse-slab-bg: linear-gradient(
+    152deg,
+    rgba(253, 186, 116, 0.13) 0%,
+    rgba(46, 28, 19, 0.74) 42%,
+    rgba(24, 14, 10, 0.88) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(253, 186, 116, 0.095) 0%,
+    rgba(48, 30, 21, 0.62) 48%,
+    rgba(26, 16, 11, 0.78) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(58, 35, 24, 0.85) 0%,
+    rgba(26, 16, 11, 0.92) 100%
+  );
+  --linse-surface-border: rgba(253, 186, 116, 0.2);
+  --linse-surface-border-top: rgba(254, 215, 170, 0.34);
+  --linse-surface-border-bottom: rgba(12, 6, 3, 0.65);
+}
+
+/* 暗夜主题定制点缀色自动谐振（让森野绿绒 / 落日黑胶 / 蔚蓝星海的强调色各具韵味） */
+html[data-theme="emerald_velvet"] .text-cyan-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme="emerald_velvet"] .text-cyan-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme="emerald_velvet"] .text-cyan-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #6ee7b7;
+}
+html[data-theme="emerald_velvet"] [class*="bg-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(52, 211, 153, 0.16);
+}
+html[data-theme="emerald_velvet"] [class*="border-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(52, 211, 153, 0.42);
+}
+html[data-theme="amber_vinyl"] .text-cyan-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme="amber_vinyl"] .text-cyan-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme="amber_vinyl"] .text-cyan-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #fcd34d;
+}
+html[data-theme="amber_vinyl"] [class*="bg-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(245, 158, 11, 0.16);
+}
+html[data-theme="amber_vinyl"] [class*="border-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(245, 158, 11, 0.42);
+}
+html[data-theme="midnight_sapphire"] .text-cyan-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme="midnight_sapphire"] .text-cyan-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #7dd3fc;
+}
+
+/* ==================== 4 套高定浅色画廊主题变量 ==================== */
+
+html[data-theme-mode="light"] {
+  --background: #ffffff;
+  --foreground: var(--linse-ink);
+  --card: rgba(255, 255, 255, 0.82);
+  --card-foreground: var(--linse-ink);
+  --popover: rgba(255, 255, 255, 0.94);
+  --popover-foreground: var(--linse-ink);
+  --primary: var(--linse-theme-accent);
+  --primary-foreground: #ffffff;
+  --secondary: rgba(var(--linse-ink-rgb), 0.07);
+  --secondary-foreground: var(--linse-ink);
+  --muted: rgba(var(--linse-ink-rgb), 0.13);
+  --muted-foreground: rgba(var(--linse-ink-rgb), 0.62);
+  --accent: rgba(var(--linse-theme-accent-rgb), 0.14);
+  --accent-foreground: var(--linse-ink);
+  --destructive: #dc2626;
+  --destructive-foreground: #ffffff;
+  --border: rgba(var(--linse-ink-rgb), 0.12);
+  --input: rgba(var(--linse-ink-rgb), 0.22);
+  --ring: rgba(var(--linse-theme-accent-rgb), 0.45);
+}
+
+html[data-theme="porcelain_mist"] {
+  --linse-bg: #f2f5fa;
+  --linse-ink: #0f172a;
+  --linse-ink-rgb: 15, 23, 42;
+  --linse-theme-accent: #0284c7;
+  --linse-theme-accent-deep: #0369a1;
+  --linse-theme-accent-rgb: 2, 132, 199;
+  --linse-cta-bg: #0f172a;
+  --linse-cta-fg: #ffffff;
+  --linse-slab-bg: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.9) 0%,
+    rgba(244, 248, 255, 0.78) 55%,
+    rgba(235, 243, 254, 0.84) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.84) 0%,
+    rgba(246, 249, 255, 0.74) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(241, 246, 255, 0.86) 100%
+  );
+  --linse-surface-border: rgba(15, 23, 42, 0.09);
+  --linse-surface-border-top: rgba(255, 255, 255, 0.95);
+  --linse-surface-border-bottom: rgba(15, 23, 42, 0.12);
+  --linse-slab-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 0 rgba(15, 23, 42, 0.05),
+    0 20px 44px -14px rgba(15, 23, 42, 0.11),
+    0 4px 12px rgba(15, 23, 42, 0.05);
+  --linse-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 12px 28px -10px rgba(15, 23, 42, 0.09),
+    0 2px 6px rgba(15, 23, 42, 0.04);
+  --linse-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 16px 38px -10px rgba(15, 23, 42, 0.14),
+    0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+html[data-theme="warm_parchment"] {
+  --linse-bg: #f7f1e6;
+  --linse-ink: #291d14;
+  --linse-ink-rgb: 41, 29, 20;
+  --linse-theme-accent: #b45309;
+  --linse-theme-accent-deep: #92400e;
+  --linse-theme-accent-rgb: 180, 83, 9;
+  --linse-cta-bg: #291d14;
+  --linse-cta-fg: #fffcf7;
+  --linse-slab-bg: linear-gradient(
+    155deg,
+    rgba(255, 252, 245, 0.92) 0%,
+    rgba(249, 241, 227, 0.82) 55%,
+    rgba(244, 232, 214, 0.86) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(255, 252, 246, 0.86) 0%,
+    rgba(249, 242, 230, 0.76) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(255, 251, 243, 0.94) 0%,
+    rgba(246, 236, 220, 0.88) 100%
+  );
+  --linse-surface-border: rgba(68, 43, 22, 0.11);
+  --linse-surface-border-top: rgba(255, 253, 248, 0.96);
+  --linse-surface-border-bottom: rgba(68, 43, 22, 0.14);
+  --linse-slab-shadow:
+    inset 0 1px 0 rgba(255, 253, 248, 0.92),
+    inset 0 -1px 0 rgba(68, 43, 22, 0.06),
+    0 20px 44px -14px rgba(68, 43, 22, 0.13),
+    0 4px 12px rgba(68, 43, 22, 0.05);
+  --linse-card-shadow:
+    inset 0 1px 0 rgba(255, 253, 248, 0.9),
+    0 12px 28px -10px rgba(68, 43, 22, 0.1),
+    0 2px 6px rgba(68, 43, 22, 0.04);
+  --linse-dock-shadow:
+    inset 0 1px 0 rgba(255, 253, 248, 0.96),
+    0 16px 38px -10px rgba(68, 43, 22, 0.16),
+    0 4px 12px rgba(68, 43, 22, 0.06);
+}
+
+html[data-theme="sakura_silk"] {
+  --linse-bg: #fcf4f7;
+  --linse-ink: #311524;
+  --linse-ink-rgb: 49, 21, 36;
+  --linse-theme-accent: #db2777;
+  --linse-theme-accent-deep: #be185d;
+  --linse-theme-accent-rgb: 219, 39, 119;
+  --linse-cta-bg: #311524;
+  --linse-cta-fg: #fff9fc;
+  --linse-slab-bg: linear-gradient(
+    155deg,
+    rgba(255, 252, 254, 0.92) 0%,
+    rgba(253, 242, 248, 0.82) 55%,
+    rgba(248, 234, 246, 0.86) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(255, 251, 253, 0.86) 0%,
+    rgba(252, 241, 247, 0.76) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(255, 250, 253, 0.94) 0%,
+    rgba(251, 238, 246, 0.88) 100%
+  );
+  --linse-surface-border: rgba(88, 28, 62, 0.1);
+  --linse-surface-border-top: rgba(255, 255, 255, 0.96);
+  --linse-surface-border-bottom: rgba(88, 28, 62, 0.12);
+  --linse-slab-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(88, 28, 62, 0.05),
+    0 20px 44px -14px rgba(88, 28, 62, 0.11),
+    0 4px 12px rgba(88, 28, 62, 0.05);
+  --linse-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 28px -10px rgba(88, 28, 62, 0.09),
+    0 2px 6px rgba(88, 28, 62, 0.04);
+  --linse-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 16px 38px -10px rgba(88, 28, 62, 0.14),
+    0 4px 12px rgba(88, 28, 62, 0.06);
+}
+
+html[data-theme="celadon_jade"] {
+  --linse-bg: #edf6f3;
+  --linse-ink: #0d2925;
+  --linse-ink-rgb: 13, 41, 37;
+  --linse-theme-accent: #0d9488;
+  --linse-theme-accent-deep: #0f766e;
+  --linse-theme-accent-rgb: 13, 148, 136;
+  --linse-cta-bg: #0d2925;
+  --linse-cta-fg: #f7fffd;
+  --linse-slab-bg: linear-gradient(
+    155deg,
+    rgba(252, 255, 254, 0.92) 0%,
+    rgba(236, 249, 245, 0.82) 55%,
+    rgba(227, 244, 239, 0.86) 100%
+  );
+  --linse-card-bg: linear-gradient(
+    160deg,
+    rgba(250, 255, 253, 0.86) 0%,
+    rgba(238, 249, 246, 0.76) 100%
+  );
+  --linse-dock-bg: linear-gradient(
+    180deg,
+    rgba(250, 255, 254, 0.94) 0%,
+    rgba(233, 246, 242, 0.88) 100%
+  );
+  --linse-surface-border: rgba(13, 48, 42, 0.1);
+  --linse-surface-border-top: rgba(255, 255, 255, 0.96);
+  --linse-surface-border-bottom: rgba(13, 48, 42, 0.12);
+  --linse-slab-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    inset 0 -1px 0 rgba(13, 48, 42, 0.05),
+    0 20px 44px -14px rgba(13, 48, 42, 0.11),
+    0 4px 12px rgba(13, 48, 42, 0.05);
+  --linse-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 12px 28px -10px rgba(13, 48, 42, 0.09),
+    0 2px 6px rgba(13, 48, 42, 0.04);
+  --linse-dock-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 16px 38px -10px rgba(13, 48, 42, 0.14),
+    0 4px 12px rgba(13, 48, 42, 0.06);
 }
 
 @theme inline {
@@ -82,12 +436,13 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #09090b;
-    color: #fafafa;
+    background-color: var(--linse-bg, #09090b);
+    color: var(--linse-ink, #fafafa);
     font-family:
       'Inter', 'Noto Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
       system-ui, -apple-system, sans-serif;
     -webkit-tap-highlight-color: transparent;
+    transition: background-color 280ms ease, color 240ms ease;
   }
 }
 
@@ -104,58 +459,34 @@
 
 /* 3D 厚度浮雕玻璃面板（顶边折光 + 底边厚度压暗 + 深邃空间投影） */
 .glass-3d-slab {
-  background: linear-gradient(
-    152deg,
-    rgba(255, 255, 255, 0.095) 0%,
-    rgba(19, 21, 32, 0.62) 38%,
-    rgba(11, 12, 20, 0.78) 100%
-  );
+  background: var(--linse-slab-bg);
   backdrop-filter: blur(28px) saturate(170%);
   -webkit-backdrop-filter: blur(28px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  border-top-color: rgba(255, 255, 255, 0.24);
-  border-bottom-color: rgba(0, 0, 0, 0.45);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.35),
-    0 22px 50px -12px rgba(0, 0, 0, 0.68),
-    0 6px 18px rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--linse-surface-border);
+  border-top-color: var(--linse-surface-border-top);
+  border-bottom-color: var(--linse-surface-border-bottom);
+  box-shadow: var(--linse-slab-shadow);
 }
 
 /* 3D 轻量悬浮玻璃卡 */
 .glass-3d-card {
-  background: linear-gradient(
-    160deg,
-    rgba(255, 255, 255, 0.08) 0%,
-    rgba(20, 22, 34, 0.52) 48%,
-    rgba(13, 14, 23, 0.68) 100%
-  );
+  background: var(--linse-card-bg);
   backdrop-filter: blur(22px) saturate(155%);
   -webkit-backdrop-filter: blur(22px) saturate(155%);
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  border-top-color: rgba(255, 255, 255, 0.2);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
-    0 16px 36px -10px rgba(0, 0, 0, 0.58);
+  border: 1px solid var(--linse-surface-border);
+  border-top-color: var(--linse-surface-border-top);
+  box-shadow: var(--linse-card-shadow);
 }
 
 /* 3D 胶囊浮岛（底部导航 / 播放控制坞） */
 .glass-3d-dock {
-  background: linear-gradient(
-    180deg,
-    rgba(30, 33, 48, 0.78) 0%,
-    rgba(14, 16, 25, 0.86) 100%
-  );
+  background: var(--linse-dock-bg);
   backdrop-filter: blur(34px) saturate(185%);
   -webkit-backdrop-filter: blur(34px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-top-color: rgba(255, 255, 255, 0.28);
-  border-bottom-color: rgba(0, 0, 0, 0.5);
-  box-shadow:
-    inset 0 1px 1px rgba(255, 255, 255, 0.2),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.45),
-    0 24px 56px -10px rgba(0, 0, 0, 0.76);
+  border: 1px solid var(--linse-surface-border);
+  border-top-color: var(--linse-surface-border-top);
+  border-bottom-color: var(--linse-surface-border-bottom);
+  box-shadow: var(--linse-dock-shadow);
 }
 
 /* 3D 触感物理凸起按钮 */
@@ -163,14 +494,174 @@
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.35),
     inset 0 -2px 0 rgba(0, 0, 0, 0.22),
-    0 10px 24px -6px rgba(0, 0, 0, 0.55);
+    0 10px 24px -6px rgba(0, 0, 0, 0.42);
   transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 150ms ease;
 }
 .btn-3d-tactile:active {
   transform: translateY(1.5px) scale(0.97);
   box-shadow:
     inset 0 1px 2px rgba(0, 0, 0, 0.28),
-    0 4px 12px -4px rgba(0, 0, 0, 0.5);
+    0 4px 12px -4px rgba(0, 0, 0, 0.38);
+}
+
+/* ==================== 浅色高定主题全局高对比度语义适配层 ====================
+ * 精准避开全屏沉浸舞台 (.linse-stage-immersive) 与封面/灵动岛叠加层 (.linse-media-overlay)，
+ * 保证全站文字对比度 >= 4.5:1、弹窗与控件通透如瓷，无任何浅字白底可读性问题
+ */
+
+html[data-theme-mode="light"] .text-white:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-zinc-50:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .hover\:text-white:hover:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: var(--linse-ink);
+}
+
+html[data-theme-mode="light"] [class*="text-white/9"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="text-white/8"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: rgba(var(--linse-ink-rgb), 0.9);
+}
+
+html[data-theme-mode="light"] [class*="text-white/7"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: rgba(var(--linse-ink-rgb), 0.78);
+}
+
+html[data-theme-mode="light"] [class*="text-white/6"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: rgba(var(--linse-ink-rgb), 0.68);
+}
+
+html[data-theme-mode="light"] [class*="text-white/5"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: rgba(var(--linse-ink-rgb), 0.58);
+}
+
+html[data-theme-mode="light"] [class*="text-white/4"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="text-white/3"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="text-white/2"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: rgba(var(--linse-ink-rgb), 0.48);
+}
+
+html[data-theme-mode="light"] [class*="placeholder:text-white"]::placeholder {
+  color: rgba(var(--linse-ink-rgb), 0.44);
+}
+
+/* 浅色模式下白色半透明玻璃块转为细腻墨染透底 */
+html[data-theme-mode="light"] [class*="bg-white/[0.02"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/[0.03"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/[0.04"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(var(--linse-ink-rgb), 0.042);
+}
+
+html[data-theme-mode="light"] [class*="bg-white/[0.05"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/[0.06"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/[0.07"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/[0.08"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/8"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/10"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(var(--linse-ink-rgb), 0.065);
+}
+
+html[data-theme-mode="light"] [class*="bg-white/[0.1"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/12"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/15"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/20"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/25"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(var(--linse-ink-rgb), 0.14);
+}
+
+html[data-theme-mode="light"] [class*="hover:bg-white/"]:hover:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(var(--linse-ink-rgb), 0.09);
+}
+
+/* 浅色模式下乐土悬浮深黑胶囊按钮自动转为白瓷磨砂 */
+html[data-theme-mode="light"] [class*="bg-black/4"]:not([data-slot="dialog-overlay"]):not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-black/5"]:not([data-slot="dialog-overlay"]):not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(255, 255, 255, 0.8);
+}
+
+html[data-theme-mode="light"] [data-slot="dialog-overlay"] {
+  background-color: rgba(var(--linse-ink-rgb), 0.34);
+  backdrop-filter: blur(4px);
+}
+
+/* 浅色模式下细边框转为清晰墨色极细发丝线 */
+html[data-theme-mode="light"] [class*="border-white/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(var(--linse-ink-rgb), 0.12);
+}
+
+html[data-theme-mode="light"] [class*="ring-white/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  --tw-ring-color: rgba(var(--linse-ink-rgb), 0.14);
+}
+
+/* 浅色模式下主操作白底按钮升级为深墨主色按钮 + 纯白文字，层次利落高级 */
+html[data-theme-mode="light"] .bg-white.text-zinc-950:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-white/9"].text-zinc-950:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: var(--linse-cta-bg);
+  color: var(--linse-cta-fg);
+  box-shadow: 0 10px 22px -8px rgba(var(--linse-ink-rgb), 0.36);
+}
+html[data-theme-mode="light"] .bg-white.text-zinc-950:hover:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: var(--linse-theme-accent);
+  color: #ffffff;
+}
+
+/* 浅色模式下所有浅青 / 浅翠 / 浅玫 / 浅琥珀字色升级为高对比度深宝石色 */
+html[data-theme-mode="light"] .text-cyan-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-cyan-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-cyan-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="text-cyan-300/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-sky-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-sky-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: var(--linse-theme-accent-deep);
+}
+
+html[data-theme-mode="light"] [class*="bg-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-cyan-500/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(var(--linse-theme-accent-rgb), 0.13);
+}
+
+html[data-theme-mode="light"] [class*="border-cyan-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(var(--linse-theme-accent-rgb), 0.38);
+}
+
+html[data-theme-mode="light"] .bg-cyan-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: var(--linse-theme-accent);
+}
+
+html[data-theme-mode="light"] .text-emerald-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-emerald-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-emerald-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #047857;
+}
+html[data-theme-mode="light"] [class*="bg-emerald-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] [class*="bg-emerald-500/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+html[data-theme-mode="light"] [class*="border-emerald-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(5, 150, 105, 0.34);
+}
+
+html[data-theme-mode="light"] .text-rose-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-rose-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-rose-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #be123c;
+}
+html[data-theme-mode="light"] [class*="bg-rose-500/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(244, 63, 94, 0.13);
+}
+
+html[data-theme-mode="light"] .text-amber-100:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-amber-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-amber-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #b45309;
+}
+html[data-theme-mode="light"] [class*="bg-amber-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+html[data-theme-mode="light"] [class*="border-amber-400/"]:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  border-color: rgba(217, 119, 6, 0.34);
+}
+
+html[data-theme-mode="light"] .text-violet-200:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *),
+html[data-theme-mode="light"] .text-violet-300:not(.linse-stage-immersive):not(.linse-stage-immersive *):not(.linse-media-overlay):not(.linse-media-overlay *) {
+  color: #6d28d9;
 }
 
 /* 乐土视频 1 同款：RGB 色散辉光动态歌词 */
@@ -215,10 +706,10 @@
     );
   box-shadow:
     inset 0 0 24px rgba(0, 0, 0, 0.85),
-    0 18px 40px rgba(0, 0, 0, 0.7);
+    0 18px 40px rgba(0, 0, 0, 0.52);
 }
 
-/* 优雅细滚动条 */
+/* 优雅细滚动条（随主题明暗自动适配） */
 .linse-scroll {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
@@ -233,6 +724,16 @@
 .linse-scroll::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.18);
   border-radius: 9999px;
+}
+html[data-theme-mode="light"] .linse-scroll {
+  scrollbar-color: rgba(var(--linse-ink-rgb), 0.2) transparent;
+}
+html[data-theme-mode="light"] .linse-scroll::-webkit-scrollbar-thumb {
+  background: rgba(var(--linse-ink-rgb), 0.2);
+}
+
+::selection {
+  background-color: rgba(var(--linse-theme-accent-rgb), 0.26);
 }
 
 .no-scrollbar {

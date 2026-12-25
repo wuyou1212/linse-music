@@ -363,9 +363,17 @@ export function VinylCarousel3D({
                 type="button"
                 aria-label={`切换到第 ${i + 1} 张唱片`}
                 onClick={() => setActiveIndex(i)}
+                style={
+                  active
+                    ? {
+                        backgroundColor: 'var(--linse-theme-accent, #22d3ee)',
+                        boxShadow: '0 0 10px var(--linse-theme-accent, #22d3ee)',
+                      }
+                    : undefined
+                }
                 className={cn(
                   'h-1.5 rounded-full transition-all duration-300',
-                  active ? 'w-6 bg-cyan-300 shadow-[0_0_10px_rgba(34,211,238,0.8)]' : 'w-1.5 bg-white/25 hover:bg-white/45',
+                  active ? 'w-6' : 'w-1.5 bg-white/25 hover:bg-white/45',
                 )}
               />
             );

@@ -107,6 +107,10 @@ export interface LinseNativePluginInterface {
   updateLiveLyric(options: { lyric: string }): Promise<void>;
   setRepeatOneMode(options: { enabled: boolean }): Promise<void>;
   openNotificationSettings(): Promise<void>;
+  setSystemBarStyle(options: {
+    backgroundColor: string;
+    lightIcons: boolean;
+  }): Promise<void>;
   pauseAudio(): Promise<void>;
   resumeAudio(): Promise<void>;
   seekTo(options: { positionMs: number }): Promise<void>;

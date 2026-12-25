@@ -94,7 +94,7 @@ export function TrackRow({ track, index, contextList, onPlayOverride }: TrackRow
             />
             <div
               className={cn(
-                'absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity',
+                'linse-media-overlay absolute inset-0 flex items-center justify-center bg-black/45 transition-opacity',
                 isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
               )}
             >
