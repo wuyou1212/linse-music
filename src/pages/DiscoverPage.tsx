@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Disc3,
+  Globe,
   Loader2,
   PlugZap,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { BlurFade } from '@/components/ui/blur-fade';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -22,6 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { VinylCarousel3D } from '@/components/spatial/VinylCarousel3D';
 import { TrackRow } from '@/components/folia/TrackRow';
+import { isNativeApp, LinseNative } from '@/services/httpBridge';
 import { PLATFORM_LABELS } from '@/services/sources/lxCatalogSearch';
 import { buildDiscoverSourceOptions } from '@/services/sources/sourceDiscoverFeed';
 import { useLinseStore } from '@/store/useLinseStore';
@@ -62,15 +65,68 @@ export function DiscoverPage() {
   const playTrack = useLinseStore((s) => s.playTrack);
   const selectDiscoverSource = useLinseStore((s) => s.selectDiscoverSource);
   const refreshDiscover = useLinseStore((s) => s.refreshDiscover);
+  const connectQQ = useLinseStore((s) => s.connectQQ);
   const setActiveTab = useLinseStore((s) => s.setActiveTab);
   const openElysiumStage = useLinseStore((s) => s.openElysiumStage);
 
   const [sourceModalOpen, setSourceModalOpen] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(120);
+  const [qqUpgrading, setQqUpgrading] = useState(false);
 
   useEffect(() => {
     setVisibleLimit(120);
   }, [discoverSourceId]);
+
+  const currentQqPlaylistMeta = useMemo(() => {
+    if (!qqAccount?.connected) return null;
+    if (discoverSourceId.startsWith('qq_pl:')) {
+      const pid = discoverSourceId.slice(6);
+      return qqAccount.playlists.find((p) => p.id === pid) || null;
+    }
+    if (discoverSourceId === 'qq_personal') {
+      return (
+        qqAccount.playlists.find((p) => p.isLikedList && p.trackCount > 0) ||
+        [...qqAccount.playlists].sort((a, b) => (b.trackCount || 0) - (a.trackCount || 0))[0] ||
+        null
+      );
+    }
+    return null;
+  }, [qqAccount, discoverSourceId]);
+
+  const showQqPartialNotice = Boolean(
+    !discoverLoading &&
+      currentQqPlaylistMeta &&
+      currentQqPlaylistMeta.trackCount > discoverTracks.length &&
+      discoverTracks.length > 0,
+  );
+
+  const handleQuickQqWebAuth = async () => {
+    if (!isNativeApp()) {
+      setActiveTab('settings');
+      toast.info('请在设置中通过 QQ 网页登录或 Cookie 授权以解锁隐藏的本地/无版权曲目');
+      return;
+    }
+    setQqUpgrading(true);
+    try {
+      const res = await LinseNative.openWebLogin({
+        provider: 'qq',
+        url: 'https://y.qq.com/',
+        title: 'QQ 音乐电脑版登录（补全完整歌单）',
+        clearExisting: qqAccount?.authMode === 'cookie',
+      });
+      if (res.cancelled) return;
+      if (res.cookie && res.cookie.trim()) {
+        await connectQQ('cookie', res.cookie);
+        await refreshDiscover(discoverSourceId);
+      } else {
+        toast.error('未检测到 QQ 登录 Cookie，请完成后再点右上角「完成授权」');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'QQ 网页授权失败');
+    } finally {
+      setQqUpgrading(false);
+    }
+  };
 
   const activePlugins = plugins.filter((p) => p.enabled && p.status === 'ready');
 
@@ -392,6 +448,31 @@ export function DiscoverPage() {
               切换源
             </button>
           </div>
+
+          {showQqPartialNotice && currentQqPlaylistMeta && (
+            <div className="glass-3d-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-3.5 py-2.5 text-xs">
+              <p className="min-w-0 flex-1 leading-relaxed text-amber-200">
+                当前仅返回 {discoverTracks.length} / {currentQqPlaylistMeta.trackCount} 首：
+                {qqAccount?.authMode === 'cookie'
+                  ? 'QQ 登录态可能已过期，或歌单含受限本地/无版权曲目，点右侧重新网页授权即可拉齐全量并自动全网补播。'
+                  : 'QQ 号免密直连会被官方隐藏本地/无版权/私密曲目，点击右侧「网页登录授权」即可完整同步全部曲目并全网补播！'}
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                disabled={qqUpgrading}
+                onClick={() => void handleQuickQqWebAuth()}
+                className="btn-3d-tactile h-8 shrink-0 rounded-full bg-white px-3.5 text-xs font-semibold text-zinc-950"
+              >
+                {qqUpgrading ? (
+                  <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Globe className="mr-1 h-3.5 w-3.5" />
+                )}
+                {qqAccount?.authMode === 'cookie' ? '重新网页授权' : '网页登录补全'}
+              </Button>
+            </div>
+          )}
 
           {discoverLoading && discoverTracks.length === 0 ? (
             <div className="space-y-2">

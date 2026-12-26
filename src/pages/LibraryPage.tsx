@@ -4,6 +4,7 @@ import {
   FileAudio,
   FolderOpen,
   FolderOutput,
+  Globe,
   HardDriveDownload,
   Heart,
   History,
@@ -33,7 +34,7 @@ import {
 import { SpatialCard3D } from '@/components/spatial/SpatialCard3D';
 import { TrackArtwork } from '@/components/folia/TrackArtwork';
 import { TrackRow } from '@/components/folia/TrackRow';
-import { isNativeApp } from '@/services/httpBridge';
+import { isNativeApp, LinseNative } from '@/services/httpBridge';
 import { useLinseStore } from '@/store/useLinseStore';
 import type { CloudPlaylistSummary, ConnectedAccount, MusicTrack } from '@/types/music';
 import { cn } from '@/lib/utils';
@@ -63,6 +64,7 @@ export function LibraryPage() {
   const importLocalFilesNative = useLinseStore((s) => s.importLocalFilesNative);
   const clearLocalTracks = useLinseStore((s) => s.clearLocalTracks);
   const loadCloudPlaylistTracks = useLinseStore((s) => s.loadCloudPlaylistTracks);
+  const connectQQ = useLinseStore((s) => s.connectQQ);
   const refreshNeteaseAccount = useLinseStore((s) => s.refreshNeteaseAccount);
   const refreshQQAccount = useLinseStore((s) => s.refreshQQAccount);
   const refreshQishuiAccount = useLinseStore((s) => s.refreshQishuiAccount);
@@ -81,6 +83,37 @@ export function LibraryPage() {
   const [openedCloudPl, setOpenedCloudPl] = useState<CloudPlaylistSummary | null>(null);
   const [cloudTracks, setCloudTracks] = useState<MusicTrack[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [qqReauthBusy, setQqReauthBusy] = useState(false);
+
+  const handleQuickQqAuthInLibrary = async () => {
+    if (!isNativeApp()) {
+      setActiveTab('settings');
+      toast.info('请在设置中通过 QQ 网页登录或 Cookie 授权以补全隐藏曲目');
+      return;
+    }
+    setQqReauthBusy(true);
+    try {
+      const res = await LinseNative.openWebLogin({
+        provider: 'qq',
+        url: 'https://y.qq.com/',
+        title: 'QQ 音乐电脑版登录（补全完整歌单）',
+        clearExisting: qqAccount?.authMode === 'cookie',
+      });
+      if (res.cancelled) return;
+      if (res.cookie && res.cookie.trim()) {
+        await connectQQ('cookie', res.cookie);
+        if (openedCloudPl) {
+          await handleOpenCloudPlaylist(openedCloudPl);
+        }
+      } else {
+        toast.error('未检测到 QQ 登录 Cookie，请完成后再点右上角「完成授权」');
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'QQ 网页授权失败');
+    } finally {
+      setQqReauthBusy(false);
+    }
+  };
 
   const localInputRef = useRef<HTMLInputElement>(null);
   const localFolderInputRef = useRef<HTMLInputElement>(null);
@@ -262,6 +295,35 @@ export function LibraryPage() {
               </Button>
             </div>
           </div>
+
+          {!cloudLoading &&
+            provider === 'qq' &&
+            openedCloudPl.trackCount > cloudTracks.length &&
+            cloudTracks.length > 0 && (
+              <div className="glass-3d-card flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs">
+                <p className="min-w-0 flex-1 leading-relaxed text-amber-200">
+                  QQ 音乐当前仅下发了 {cloudTracks.length} / {openedCloudPl.trackCount} 首公开曲目，其余{' '}
+                  {openedCloudPl.trackCount - cloudTracks.length} 首属于本地导入/无版权/私密曲目。
+                  {account.authMode === 'cookie'
+                    ? '若登录态已过期，点击右侧重新网页授权即可完整拉回并全网自动补播。'
+                    : '点击右侧完成「QQ 网页登录授权」，即可同步全部曲目并全网自动补播！'}
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={qqReauthBusy}
+                  onClick={() => void handleQuickQqAuthInLibrary()}
+                  className="btn-3d-tactile h-8 shrink-0 rounded-full bg-white px-3.5 text-xs font-semibold text-zinc-950"
+                >
+                  {qqReauthBusy ? (
+                    <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Globe className="mr-1 h-3.5 w-3.5" />
+                  )}
+                  {account.authMode === 'cookie' ? '重新网页授权' : '网页登录补全'}
+                </Button>
+              </div>
+            )}
 
           {cloudLoading ? (
             <div className="space-y-2">

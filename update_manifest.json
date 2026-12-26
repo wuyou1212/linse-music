@@ -1,17 +1,17 @@
 {
     "repo":  "wuyou1212/linse-music",
-    "updatedAt":  "2026-12-25T15:56:00Z",
-    "version":  "3.1.0",
-    "versionCode":  13,
-    "name":  "Linse v3.1.0",
-    "changelog":  "1. 全新 8 套高定艺术主题画廊：打破单一墨黑，新增 4 套明朗浅色高定主题（瓷韵晨雾 / 法式羊皮纸 / 初樱柔缎 / 青瓷竹露）与 4 套深邃暗夜丝绒主题（蔚蓝星海 / 森野绿绒 / 落日黑胶 / 曜石棱镜），支持首页调色盘与设置画廊一键秒切、自动联动水彩光晕与安卓系统状态栏配色\n2. 彻底修复 QQ 音乐与网易云歌单曲目不全问题：QQ 歌单升级 musicu 分页全量拉取（解除 100 首硬截断、同步补齐全部自建与收藏歌单），网易云歌单自动分批补齐完整曲目\n3. 修复首页「发现」与「乐土」展示不全问题：解除首页列表 24 首截断与源列表仅显示 4 个歌单的限制，完整呈现歌单全部曲目并支持超大歌单展开查看",
-    "apkUrl":  "https://github.com/wuyou1212/linse-music/releases/download/v3.1.0/Linse-v3.1.0.apk",
-    "size":  9670158,
+    "updatedAt":  "2026-12-26T14:05:00Z",
+    "version":  "3.1.1",
+    "versionCode":  14,
+    "name":  "Linse v3.1.1",
+    "changelog":  "1. 根治 QQ 音乐歌单只显示 30 首的问题：修复原先丢弃无 mid 本地云盘/无版权曲目（如「本地」歌单内其余 25 首）的缺陷，完整保留全部曲目并自动清理尾部乱码、智能拆分歌名歌手\n2. 补齐 QQ 音乐 musicu 登录态全量鉴权（authst / uin / tmeLoginType / g_tk / u6.y.qq.com Cookie）与三通道合并补拉（uniform_get_Dissinfo + CgiGetDiss + getcdinfo + PlaylistBaseRead），支持最高 3000 首超大歌单分页同步\n3. 无版权/本地云盘曲目自动跳过失效通道、0ms 直走全网已导入音源精准补播；首页与曲库若检测到免密直连被官方隐藏曲目，支持一键「网页登录补全全部」",
+    "apkUrl":  "https://github.com/wuyou1212/linse-music/releases/download/v3.1.1/Linse-v3.1.1.apk",
+    "size":  9671569,
     "android":  {
-                    "versionName":  "3.1.0",
-                    "versionCode":  13,
-                    "downloadUrl":  "https://github.com/wuyou1212/linse-music/releases/download/v3.1.0/Linse-v3.1.0.apk",
-                    "sizeBytes":  9670158,
-                    "notes":  "1. 全新 8 套高定艺术主题画廊：打破单一墨黑，新增 4 套明朗浅色高定主题（瓷韵晨雾 / 法式羊皮纸 / 初樱柔缎 / 青瓷竹露）与 4 套深邃暗夜丝绒主题（蔚蓝星海 / 森野绿绒 / 落日黑胶 / 曜石棱镜），支持首页调色盘与设置画廊一键秒切、自动联动水彩光晕与安卓系统状态栏配色\n2. 彻底修复 QQ 音乐与网易云歌单曲目不全问题：QQ 歌单升级 musicu 分页全量拉取（解除 100 首硬截断、同步补齐全部自建与收藏歌单），网易云歌单自动分批补齐完整曲目\n3. 修复首页「发现」与「乐土」展示不全问题：解除首页列表 24 首截断与源列表仅显示 4 个歌单的限制，完整呈现歌单全部曲目并支持超大歌单展开查看"
+                    "versionName":  "3.1.1",
+                    "versionCode":  14,
+                    "downloadUrl":  "https://github.com/wuyou1212/linse-music/releases/download/v3.1.1/Linse-v3.1.1.apk",
+                    "sizeBytes":  9671569,
+                    "notes":  "1. 根治 QQ 音乐歌单只显示 30 首的问题：修复原先丢弃无 mid 本地云盘/无版权曲目（如「本地」歌单内其余 25 首）的缺陷，完整保留全部曲目并自动清理尾部乱码、智能拆分歌名歌手\n2. 补齐 QQ 音乐 musicu 登录态全量鉴权（authst / uin / tmeLoginType / g_tk / u6.y.qq.com Cookie）与三通道合并补拉（uniform_get_Dissinfo + CgiGetDiss + getcdinfo + PlaylistBaseRead），支持最高 3000 首超大歌单分页同步\n3. 无版权/本地云盘曲目自动跳过失效通道、0ms 直走全网已导入音源精准补播；首页与曲库若检测到免密直连被官方隐藏曲目，支持一键「网页登录补全全部」"
                 }
 }

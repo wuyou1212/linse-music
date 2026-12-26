@@ -19,10 +19,10 @@ function formatInterval(sec: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
-/** 计算 QQ 音乐登录态 g_tk 校验值（缺失或固定 5381 会导致已登录私密歌单返回 1000/4000） */
+/** 计算 QQ 音乐登录态 g_tk 校验值（与 y.qq.com 官方顺序一致，缺失或固定 5381 会导致已登录私密/本地曲目被隐藏） */
 function computeQQGtk(cookie: string): number {
   const m =
-    cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey|skey)=([^;]+)/i);
+    cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey|skey|p_lskey|lskey)=([^;]+)/i);
   const str = m ? m[1].trim() : '';
   let hash = 5381;
   for (let i = 0; i < str.length; i += 1) {
@@ -31,19 +31,80 @@ function computeQQGtk(cookie: string): number {
   return hash & 0x7fffffff;
 }
 
-/** 解析 QQ Cookie 中的 uin 与 key（兼容 QQ 登录与微信绑定登录） */
-export function parseQQCookie(raw: string): { cookie: string; uin: string; key: string } {
+/** 解析 QQ Cookie 中的 uin、key、euin 与登录类型（完整兼容 QQ 登录与微信登录） */
+export function parseQQCookie(raw: string): {
+  cookie: string;
+  uin: string;
+  key: string;
+  euin: string;
+  tmeLoginType: number;
+} {
   const cookie = raw.trim().replace(/^cookie:\s*/i, '');
   const uinMatch =
     cookie.match(/(?:^|;\s*)(?:uin|o_cookie|p_uin|wxuin)=o?0*(\d{5,15})/i) ||
     cookie.match(/(?:^|;\s*)euin=([^;]+)/i) ||
     cookie.match(/\b(\d{5,12})\b/);
-  const keyMatch = cookie.match(/(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey)=([^;]+)/i);
+  const euinMatch = cookie.match(/(?:^|;\s*)euin=([^;]+)/i);
+  const keyMatch = cookie.match(
+    /(?:^|;\s*)(?:qm_keyst|qqmusic_key|musickey|p_skey|skey)=([^;]+)/i,
+  );
+  const loginTypeMatch = cookie.match(/(?:^|;\s*)tmeLoginType=(\d)/i);
+  const isWechat =
+    loginTypeMatch?.[1] === '1' ||
+    /(?:^|;\s*)(?:wxuin|wxopenid)=[^;\s]+/i.test(cookie);
   return {
     cookie,
     uin: uinMatch ? uinMatch[1].trim() : '',
     key: keyMatch ? keyMatch[1].trim() : '',
+    euin: euinMatch ? euinMatch[1].trim() : '',
+    tmeLoginType: isWechat ? 1 : 2,
   };
+}
+
+/** 构造 y.qq.com 官方同款 musicu.fcg comm 鉴权信封（携带 authst / uin / tmeLoginType / g_tk，确保 owndir=1 返回完整曲目） */
+function buildQQMusicuComm(cookie?: string): Record<string, unknown> {
+  if (!cookie) {
+    return {
+      g_tk: 5381,
+      uin: '0',
+      format: 'json',
+      inCharset: 'utf-8',
+      outCharset: 'utf-8',
+      ct: 24,
+      cv: 0,
+    };
+  }
+  const parsed = parseQQCookie(cookie);
+  const gtk = computeQQGtk(cookie);
+  return {
+    g_tk: gtk,
+    uin: parsed.uin || '0',
+    authst: parsed.key || '',
+    qqmusic_key: parsed.key || '',
+    tmeLoginType: parsed.tmeLoginType,
+    format: 'json',
+    inCharset: 'utf-8',
+    outCharset: 'utf-8',
+    ct: 24,
+    cv: 0,
+  };
+}
+
+function stableShortHash(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i += 1) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/** 清理 QQ 本地导入/无版权曲目常见尾部随机哈希后缀（如 `カワキヲアメク-美波#cifefbeed`） */
+function cleanQQRawTitle(rawTitle: string): string {
+  return rawTitle
+    .replace(/#[0-9a-f]{6,12}$/i, '')
+    .replace(/\.(?:mp3|flac|wav|m4a|ogg|aac)$/i, '')
+    .trim();
 }
 
 /** 解析 QQ 号或 QQ 音乐主页链接中的 QQ/UIN */
@@ -60,28 +121,49 @@ function mapQQSongToTrack(
   sourceId: string,
   sourceName: string,
 ): MusicTrack | null {
-  const mid = String(song.mid || song.songmid || '');
-  if (!mid) return null;
-  const songId = String(song.id || song.songid || '');
-  const singersRaw = song.singer as Array<{ name?: string }> | undefined;
-  const singers = Array.isArray(singersRaw)
-    ? singersRaw.map((a) => a.name).filter(Boolean).join(' / ')
-    : String(song.singerName || '未知艺人');
+  const rawMid = String(song.mid || song.songmid || '').trim();
+  const hasRealMid = Boolean(rawMid && rawMid !== '0');
+  const songId = String(song.id || song.songid || '').trim();
+  const rawTitle = String(song.name || song.title || song.songname || '').trim();
+  if (!hasRealMid && !rawTitle && !songId) return null;
+
+  const singersRaw = song.singer as Array<{ id?: number; name?: string }> | undefined;
+  let singers = Array.isArray(singersRaw)
+    ? singersRaw
+        .map((a) => String(a.name || '').trim())
+        .filter((n) => Boolean(n) && n !== '未知歌手')
+        .join(' / ')
+    : String(song.singerName || '').replace(/未知歌手/g, '').trim();
+
+  let title = cleanQQRawTitle(rawTitle) || '未知曲目';
+  // QQ 本地导入/无版权歌曲常把「歌名-歌手」合在 title 中且歌手为未知歌手，自动拆分便于全网精准匹配播放
+  if (!singers && !hasRealMid) {
+    const dashMatch = title.match(/^(.+?)\s*[-－—]\s*(.+)$/);
+    if (dashMatch && dashMatch[1].trim().length >= 1 && dashMatch[2].trim().length >= 1) {
+      title = dashMatch[1].trim();
+      singers = dashMatch[2].trim();
+    }
+  }
+  if (!singers) {
+    singers = hasRealMid ? '未知艺人' : '未知歌手';
+  }
 
   const albumObj = (song.album as { mid?: string; name?: string } | undefined) || {};
-  const albumMid = String(albumObj.mid || song.albummid || '');
-  const albumName = String(albumObj.name || song.albumname || '');
+  const albumMid = String(albumObj.mid || song.albummid || '').trim();
+  const albumName = String(albumObj.name || song.albumname || '').trim();
   const fileObj = (song.file as { media_mid?: string } | undefined) || {};
-  const strMediaMid = String(fileObj.media_mid || song.strMediaMid || mid);
+  const syntheticId = `u_${songId && songId !== '0' ? songId : stableShortHash(`${title}|${singers}`)}`;
+  const effectiveMid = hasRealMid ? rawMid : syntheticId;
+  const strMediaMid = String(fileObj.media_mid || song.strMediaMid || (hasRealMid ? rawMid : ''));
   const durationSec = Number(song.interval || 0);
-  const artworkUrl = albumMid
-    ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg`
-    : undefined;
-  const title = String(song.name || song.title || song.songname || '未知曲目');
+  const artworkUrl =
+    albumMid && albumMid !== '0'
+      ? `https://y.gtimg.cn/music/photo_new/T002R500x500M000${albumMid}.jpg`
+      : undefined;
 
   const lxMusicInfo = {
-    id: `tx_${songId || mid}`,
-    songmid: mid,
+    id: `tx_${songId || effectiveMid}`,
+    songmid: hasRealMid ? rawMid : '',
     songId,
     strMediaMid,
     name: title,
@@ -92,7 +174,7 @@ function mapQQSongToTrack(
     source: 'tx',
     img: artworkUrl,
     meta: {
-      songId: mid,
+      songId: hasRealMid ? rawMid : '',
       strMediaMid,
       albumName,
       picUrl: artworkUrl,
@@ -100,17 +182,21 @@ function mapQQSongToTrack(
   };
 
   return {
-    id: `tx:${mid}`,
-    rawId: mid,
+    id: `tx:${effectiveMid}`,
+    rawId: effectiveMid,
     sourceId,
     platform: 'tx',
-    sourceName,
+    sourceName: hasRealMid ? sourceName : `${sourceName} · 全网补播`,
     title,
     artist: singers,
     album: albumName,
     durationSec,
     artworkUrl,
-    extra: { lxPlatform: 'tx', lxMusicInfo },
+    extra: {
+      lxPlatform: 'tx',
+      lxMusicInfo,
+      unmatchedQQ: !hasRealMid,
+    },
   };
 }
 
@@ -253,6 +339,56 @@ export async function connectQQMusicAccount(params: {
     } catch {
       // ignore
     }
+
+    // 通道 1C：使用 y.qq.com 官方新版 music.musicasset.PlaylistBaseRead.GetPlaylistByUin 补齐遗漏的自建/喜欢歌单
+    try {
+      const plBaseResp = await httpRequest({
+        url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+        method: 'POST',
+        headers: {
+          ...headers,
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: JSON.stringify({
+          req_0: {
+            module: 'music.musicasset.PlaylistBaseRead',
+            method: 'GetPlaylistByUin',
+            param: { uin: String(uin), bWithoutStatus: false },
+          },
+          comm: buildQQMusicuComm(cookie),
+        }),
+        timeout: 8000,
+      });
+      const plBaseJson = JSON.parse(plBaseResp.body) as {
+        req_0?: {
+          data?: {
+            v_playlist?: Array<{
+              tid?: number | string;
+              dirId?: number;
+              dirName?: string;
+              picUrl?: string;
+              songNum?: number;
+            }>;
+          };
+        };
+      };
+      for (const item of plBaseJson?.req_0?.data?.v_playlist || []) {
+        const tid = item.tid ? String(item.tid) : '';
+        if (!tid || tid === '0' || seenIds.has(tid)) continue;
+        seenIds.add(tid);
+        playlists.push({
+          id: tid,
+          provider: 'qq',
+          name: item.dirName || (item.dirId === 201 ? '我喜欢' : '未命名歌单'),
+          coverUrl: item.picUrl?.replace(/^http:\/\//i, 'https://'),
+          trackCount: Number(item.songNum || 0),
+          creator: nickname || `QQ ${uin}`,
+          isLikedList: item.dirId === 201,
+        });
+      }
+    } catch {
+      // ignore
+    }
   }
 
   // 通道 2：分页拉取用户全部自建歌单（公开账号免 Cookie 可读；隐私账号带 Cookie + g_tk 可读）
@@ -346,26 +482,29 @@ export async function connectQQMusicAccount(params: {
 }
 
 /**
- * 分页全量拉取指定 QQ 音乐歌单的完整歌曲列表（彻底解除 100 首硬截断）：
- * 1. 优先走 u.y.qq.com/cgi-bin/musicu.fcg（uniform_get_Dissinfo），每页 300 首自动翻页至全量（支持 1500+ 首超大歌单）
- * 2. 同步带上登录态 g_tk / uin / Cookie，确保私密歌单与「我喜欢」完整拉齐
- * 3. 若 musicu 异常或返回为空，自动回退 fcg_ucc_getcdinfo_byids_cp.fcg 兜底且不截断
+ * 分页全量拉取指定 QQ 音乐歌单的完整歌曲列表（彻底解决只返回 30 首与无 mid 曲目丢失问题）：
+ * 1. 主通道：u.y.qq.com/cgi-bin/musicu.fcg（uniform_get_Dissinfo）携带完整 authst/uin/tmeLoginType/g_tk/Cookie，
+ *    自动按 300 首/页翻页至全量（支持 3000 首超大歌单），保留全部本地云盘/无版权/无 mid 曲目供全网自动补播
+ * 2. 补充通道：当主通道异常或带 Cookie 仍未拿到全量时，自动尝试 CgiGetDiss（移动端网关）与 fcg_ucc_getcdinfo_byids_cp 合并补齐
  */
 export async function fetchQQPlaylistTracks(
   disstid: string,
   cookie?: string,
   sourceName = 'QQ 音乐',
 ): Promise<MusicTrack[]> {
-  const headers: Record<string, string> = { ...QQ_BASE_HEADERS };
+  const headers: Record<string, string> = {
+    ...QQ_BASE_HEADERS,
+    Referer: `https://y.qq.com/n/ryqq_v2/playlist/${encodeURIComponent(disstid)}`,
+  };
   let gtk = 5381;
-  let uinNum = 0;
+  let uinStr = '0';
+  let euin = '';
   if (cookie) {
     headers.Cookie = cookie;
     gtk = computeQQGtk(cookie);
     const parsed = parseQQCookie(cookie);
-    if (/^\d+$/.test(parsed.uin)) {
-      uinNum = Number(parsed.uin);
-    }
+    uinStr = parsed.uin || '0';
+    euin = parsed.euin || '';
   }
 
   const collected: MusicTrack[] = [];
@@ -380,35 +519,33 @@ export async function fetchQQPlaylistTracks(
     }
   };
 
-  // 主通道：musicu.fcg uniform_get_Dissinfo 自动翻页全量拉取（每页 300 首，最多 6 页 = 1800 首）
+  // 主通道：musicu.fcg uniform_get_Dissinfo 自动翻页全量拉取（每页 300 首，最多 10 页 = 3000 首）
   const numericId = Number(disstid);
+  let totalExpected = 0;
+  let ownerRecognized = false;
+
   if (Number.isFinite(numericId) && numericId > 0) {
     try {
       const pageSize = 300;
       let offset = 0;
-      let totalExpected = 0;
-      for (let page = 0; page < 6; page += 1) {
+      for (let page = 0; page < 10; page += 1) {
         const payload = {
           req_0: {
             module: 'music.srfDissInfo.aiDissInfo',
             method: 'uniform_get_Dissinfo',
             param: {
               disstid: numericId,
+              userinfo: 1,
+              tag: 1,
+              orderlist: 1,
               song_begin: offset,
               song_num: pageSize,
               onlysonglist: page === 0 ? 0 : 1,
-              orderlist: 1,
-              tag: 1,
-              userinfo: 1,
+              enc_host_uin: euin,
+              ctx: 1,
             },
           },
-          comm: {
-            g_tk: gtk,
-            uin: uinNum,
-            format: 'json',
-            ct: 24,
-            cv: 0,
-          },
+          comm: buildQQMusicuComm(cookie),
         };
         const resp = await httpRequest({
           url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
@@ -425,37 +562,96 @@ export async function fetchQQPlaylistTracks(
             code?: number;
             data?: {
               total_song_num?: number;
+              hasmore?: number;
+              dirinfo?: { owndir?: number; songnum?: number };
               songlist?: Array<Record<string, unknown>>;
             };
           };
         };
         const data = json?.req_0?.data;
         const pageList = data?.songlist || [];
-        if (page === 0 && typeof data?.total_song_num === 'number' && data.total_song_num > 0) {
-          totalExpected = data.total_song_num;
+        if (page === 0) {
+          if (typeof data?.total_song_num === 'number' && data.total_song_num > 0) {
+            totalExpected = data.total_song_num;
+          } else if (typeof data?.dirinfo?.songnum === 'number' && data.dirinfo.songnum > 0) {
+            totalExpected = data.dirinfo.songnum;
+          }
+          if (data?.dirinfo?.owndir === 1) {
+            ownerRecognized = true;
+          }
         }
         appendSongs(pageList);
         offset += pageList.length;
         if (pageList.length === 0) break;
+        if (data?.hasmore === 0 && totalExpected > 0 && offset >= totalExpected) break;
         if (totalExpected > 0 && offset >= totalExpected) break;
-        if (pageList.length < pageSize && totalExpected === 0) break;
+        if (pageList.length < pageSize && data?.hasmore !== 1 && totalExpected === 0) break;
       }
     } catch {
-      // 回退至老接口
+      // 继续尝试补充通道
+    }
+
+    // 补充通道 A：带 Cookie 但主通道未触发 owndir=1（或返回为空）时，尝试移动端协议 CgiGetDiss（ct=11）补拉私有/本地曲目
+    if ((cookie && !ownerRecognized) || collected.length === 0) {
+      try {
+        const commAndroid = {
+          ...buildQQMusicuComm(cookie),
+          ct: 11,
+          cv: 12080008,
+          platform: 'android',
+        };
+        const resp = await httpRequest({
+          url: 'https://u.y.qq.com/cgi-bin/musicu.fcg',
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json; charset=utf-8',
+          },
+          body: JSON.stringify({
+            req_0: {
+              module: 'srf_diss_info.DissInfoServer',
+              method: 'CgiGetDiss',
+              param: {
+                disstid: numericId,
+                song_begin: 0,
+                song_num: 1000,
+                onlysonglist: 0,
+                orderlist: 1,
+                tag: 1,
+                userinfo: 1,
+                enc_host_uin: euin,
+              },
+            },
+            comm: commAndroid,
+          }),
+          timeout: 10000,
+        });
+        const json = JSON.parse(resp.body) as {
+          req_0?: { data?: { songlist?: Array<Record<string, unknown>> } };
+        };
+        appendSongs(json?.req_0?.data?.songlist || []);
+      } catch {
+        // 继续尝试老接口兜底
+      }
     }
   }
 
-  // 兜底通道：fcg_ucc_getcdinfo_byids_cp.fcg（全量无截断，带 g_tk 与 loginUin）
-  if (collected.length === 0) {
-    const resp = await httpRequest({
-      url: `https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&g_tk=${gtk}&loginUin=${uinNum}&disstid=${encodeURIComponent(disstid)}&format=json&inCharset=utf8&outCharset=utf-8`,
-      headers,
-      timeout: 10000,
-    });
-    const json = JSON.parse(resp.body) as {
-      cdlist?: Array<{ songlist?: Array<Record<string, unknown>> }>;
-    };
-    appendSongs(json?.cdlist?.[0]?.songlist || []);
+  // 补充通道 B：fcg_ucc_getcdinfo_byids_cp.fcg（全量无截断，带完整 Cookie / g_tk / loginUin / Referer）
+  if (collected.length === 0 || (cookie && !ownerRecognized)) {
+    try {
+      const loginUinParam = /^\d+$/.test(uinStr) ? uinStr : '0';
+      const resp = await httpRequest({
+        url: `https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&g_tk=${gtk}&loginUin=${encodeURIComponent(loginUinParam)}&disstid=${encodeURIComponent(disstid)}&format=json&inCharset=utf8&outCharset=utf-8`,
+        headers,
+        timeout: 10000,
+      });
+      const json = JSON.parse(resp.body) as {
+        cdlist?: Array<{ songlist?: Array<Record<string, unknown>> }>;
+      };
+      appendSongs(json?.cdlist?.[0]?.songlist || []);
+    } catch {
+      // ignore
+    }
   }
 
   return collected;

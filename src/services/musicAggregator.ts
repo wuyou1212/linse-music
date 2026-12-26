@@ -715,10 +715,14 @@ export async function resolvePlayableStream(params: {
     return p.platforms.map((x) => x.toLowerCase()).includes(lxPlatform);
   });
 
+  const isUnmatchedQQ = Boolean(track.extra?.unmatchedQQ);
+
   // 构建「精准同曲兜底通道」（支持并发竞速：健康插件 + 精准同曲 Bilibili 原声）
   const runStrictFallback = async (): Promise<StreamResolution | null> => {
     const cleanTitle = stripBrackets(track.title).trim() || track.title;
-    const cleanArtist = track.artist.replace(/未知艺人|未知曲目|本地音乐|本地音频/g, '').trim();
+    const cleanArtist = track.artist
+      .replace(/未知艺人|未知歌手|未知曲目|本地音乐|本地音频/g, '')
+      .trim();
     const fallbackQuery = `${cleanTitle} ${cleanArtist}`.trim();
     if (!fallbackQuery) return null;
 
@@ -750,8 +754,10 @@ export async function resolvePlayableStream(params: {
       );
     }
 
-    // 6b. 并发竞速：其他健康的 LX 平台（严格跳过已整包熔断的失联 LX 脚本！）
-    const altPlatforms = ['kw', 'tx', 'wy', 'kg', 'mg'].filter((c) => c !== lxPlatform);
+    // 6b. 并发竞速：其他健康的 LX 平台（无 mid 的 QQ 本地/无版权曲目连 tx 也一并按歌名重搜匹配！）
+    const altPlatforms = ['kw', 'tx', 'wy', 'kg', 'mg'].filter(
+      (c) => isUnmatchedQQ || c !== lxPlatform,
+    );
     const seenAltPlat = new Set<string>();
     for (const altCode of altPlatforms) {
       if (seenAltPlat.has(altCode)) continue;
@@ -806,9 +812,13 @@ export async function resolvePlayableStream(params: {
   };
 
   // ==================== 极速对冲起播调度（Staggered Hedging） ====================
-  // 主源先跑；若主源已熔断则 0ms 直接走精准换源；若主源超过 1100ms 仍无响应，后台提前并发热启精准兜底，
-  // 只要主源成功就优先用主源，主源一旦超时立刻 0ms 接管兜底开声，彻底消除「点好久才播放」！
+  // 主源先跑；无 mid 的 QQ 本地/无版权曲目或已熔断源 0ms 直接走全网精准换源；
+  // 主源超过 1100ms 无响应时后台提前热启兜底，彻底消除「点好久才播放」！
   const primaryTask = (async (): Promise<StreamResolution | null> => {
+    if (isUnmatchedQQ && !forcePluginId) {
+      return null;
+    }
+
     // 2. MusicFree 插件来源曲目
     if (directMf && ensureMusicFreeLoaded(directMf)) {
       const mfHealthKey = `mf:${directMf.id}`;
@@ -881,7 +891,7 @@ export async function resolvePlayableStream(params: {
     return null;
   })();
 
-  if (!autoFallback || forcePluginId) {
+  if ((!autoFallback && !isUnmatchedQQ) || forcePluginId) {
     const directOnly = await primaryTask;
     if (directOnly) return cacheAndReturn(directOnly);
   } else {

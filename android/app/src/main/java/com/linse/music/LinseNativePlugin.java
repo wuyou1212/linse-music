@@ -1621,9 +1621,11 @@ public class LinseNativePlugin extends Plugin {
         } else {
             domains = new String[]{
                 "https://y.qq.com",
+                "https://y.qq.com/n/ryqq_v2",
                 "https://i.y.qq.com",
                 "https://c.y.qq.com",
                 "https://u.y.qq.com",
+                "https://u6.y.qq.com",
                 "https://qq.com",
                 "https://xui.ptlogin2.qq.com"
             };
